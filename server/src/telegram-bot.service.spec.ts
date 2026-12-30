@@ -37,14 +37,14 @@ describe('Telegram bot buttons', () => {
     else process.env.PUBLIC_HUB_URL = originalUrl;
   });
 
-  it('shows only O‘yna Pul Top for /start and shortens the menu button', async () => {
+  it('shows one full-width O‘yna Pul Topni ochish button for /start and shortens the menu button', async () => {
     const service = new TelegramBotService({} as ArcadeService);
     await service.onModuleInit();
     const context = { reply: jest.fn().mockResolvedValue(undefined) };
     const start = mockBot.start.mock.calls[0][0];
     await start(context);
     expect(context.reply).toHaveBeenCalledWith(expect.any(String), {
-      reply_markup: { inline_keyboard: [[expect.objectContaining({ text: 'O‘yna Pul Top', web_app: { url: 'https://example.com' } })]] },
+      reply_markup: { inline_keyboard: [[expect.objectContaining({ text: 'O‘yna Pul Topni ochish', web_app: { url: 'https://example.com' } })]] },
     });
     expect(mockBot.action).not.toHaveBeenCalled();
     expect(mockBot.telegram.callApi).toHaveBeenCalledWith('setChatMenuButton', {

@@ -32,7 +32,7 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
         ? context.reply(
             'O‘yna Pul Topga xush kelibsiz! O‘yin o‘yna, ball yig‘, sovrin yut.',
             Markup.inlineKeyboard([
-              [Markup.button.webApp('O‘yna Pul Top', publicHubUrlHttps ?? '')],
+              [Markup.button.webApp('O‘yna Pul Topni ochish', publicHubUrlHttps ?? '')],
             ]),
           )
         : context.reply(
