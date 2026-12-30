@@ -17,7 +17,6 @@ type Game = {
 }
 
 const games: Game[] = [
-  { slug: 'dodge', title: 'Qush Uchar', eyebrow: 'Teshikdan', description: 'Qushni ko‘tar, teshikdan o‘tkaz.', icon: 'bird', accent: '#55bfff', players: '8.7K', path: import.meta.env.VITE_DODGE_URL || 'http://localhost:5175' },
   { slug: 'tap', title: 'Pichoq Aylana', eyebrow: 'Aniq otish', description: 'Aylanayotgan stolga bo‘sh joyga pichoq ot.', icon: 'knife', accent: '#ff9b40', players: '12.4K', path: import.meta.env.VITE_TAP_URL || 'http://localhost:5174' },
   { slug: 'memory', title: 'Meva Kes', eyebrow: 'Kesish', description: 'Mevalarni barmoq bilan kes, bomba tegmasin.', icon: 'fruit', accent: '#55d99a', players: '6.2K', path: import.meta.env.VITE_MEMORY_URL || 'http://localhost:5176' },
 ]
@@ -296,7 +295,7 @@ function App() {
             <p>Yangi haftada hammaning balli 0 dan boshlanadi. Oldingi hafta g‘oliblari aniqlandi.</p>
             <div className="rollover-details">
               <div><strong>0</strong><small>Joriy hafta balli</small></div>
-              <div><strong>3</strong><small>O‘yin turi</small></div>
+              <div><strong>2</strong><small>O‘yin turi</small></div>
               <div><strong>TOP-3</strong><small>Yangi sovrin</small></div>
             </div>
             <button onClick={() => {
@@ -382,7 +381,6 @@ function App() {
                   <div className="game-orbit orbit-b" />
                   <div className={`game-icon game-icon-${game.icon}`}>
                     {game.icon === 'knife' && <div className="knife-illustration"><b>🔪</b><i /><i /></div>}
-                    {game.icon === 'bird' && <div className="bird-card-illustration"><span className="card-bird-body" /><span className="card-bird-head" /><span className="card-bird-beak" /><span className="card-bird-eye" /><span className="card-bird-wing" /><span className="card-bird-tail" /></div>}
                     {game.icon === 'fruit' && <div className="fruit-illustration"><b>🍉</b><i /><i /></div>}
                   </div>
                   <span className="live-players"><i /> {game.players}</span>
@@ -400,8 +398,8 @@ function App() {
             <span className="section-kicker">PUL QANDAY YUTILADI?</span>
             <h2>3 qadam — 1 sovrin</h2>
             <div className="how-grid">
-              <div><b>1</b><strong>O‘yin o‘yna</strong><small>Qush Uchar, Pichoq Aylana yoki Meva Kesni tanla. O‘yinni to‘liq yakunla.</small></div>
-              <div><b>2</b><strong>Ball yig‘</strong><small>Har meva, qadalgan pichoq yoki o‘tilgan teshik 1 ball. Ball limiti yo‘q.</small></div>
+              <div><b>1</b><strong>O‘yin o‘yna</strong><small>Pichoq Aylana yoki Meva Kesni tanla. O‘yinni to‘liq yakunla.</small></div>
+              <div><b>2</b><strong>Ball yig‘</strong><small>Har kesilgan meva yoki qadalgan pichoq 1 ball. Ball limiti yo‘q.</small></div>
               <div><b>3</b><strong>Sovrin ol</strong><small>Hafta yakunida 1-o‘rin 200 000 so‘m, 2-o‘rin 100 000 so‘m, 3-o‘rin Telegram Premium oladi.</small></div>
             </div>
           </section>
