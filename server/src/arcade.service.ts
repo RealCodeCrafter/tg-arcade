@@ -87,6 +87,20 @@ export class ArcadeService {
     return result.count > 0;
   }
 
+  async adminRestart(telegramId: string | number | undefined) {
+    this.assertAdmin(telegramId);
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(74105291)`;
+      const active = await tx.tournament.findFirst({ where: { status: 'active' }, orderBy: { startsAt: 'desc' } });
+      const now = new Date();
+      if (active) {
+        if (active.endsAt <= now) throw new BadRequestException('Vaqti tugagan turnirni avval yakunlang.');
+        await tx.tournament.update({ where: { id: active.id }, data: { status: 'cancelled' } });
+      }
+      return tx.tournament.create({ data: this.tournamentData(now, new Date(now.getTime() + WEEK_MS)) });
+    });
+  }
+
   private nextWeekEnd(now: Date) {
     const end = new Date(now);
     end.setUTCHours(16, 0, 0, 0);

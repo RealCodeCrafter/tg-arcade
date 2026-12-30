@@ -28,6 +28,7 @@ const adminDate = (date: Date) => new Intl.DateTimeFormat('uz-UZ', { timeZone: '
 const adminHome = () => Markup.inlineKeyboard([
   [Markup.button.callback('🏆 Joriy hafta TOP-10', 'admin:top')],
   [Markup.button.callback('📅 Haftalik g‘oliblar', 'admin:history')],
+  [Markup.button.callback('🔄 Turnirni 0 dan boshlash', 'admin:restart')],
 ]);
 const adminBack = () => [Markup.button.callback('⬅️ Admin menyu', 'admin:home')];
 const adminWeekText = (week: AdminWeek) => [
@@ -183,6 +184,18 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
       if (parts[0] === 'home') await this.adminHome(context, true);
       if (parts[0] === 'top') await this.adminTop(context, true);
       if (parts[0] === 'history') await this.adminHistory(context, true);
+      if (parts[0] === 'restart') {
+        await this.adminReply(context, '⚠️ Joriy haftani 0 dan boshlaysizmi?\n\nHozirgi haftaning ballari tozalanadi va yangi 7 kunlik turnir boshlanadi. Eski hafta g‘oliblar tarixiga yozilmaydi.', Markup.inlineKeyboard([
+          [Markup.button.callback('✅ Ha, 0 dan boshlash', 'admin:restartconfirm')],
+          adminBack(),
+        ]), true);
+      }
+      if (parts[0] === 'restartconfirm') {
+        await this.arcade.adminRestart(context.from?.id);
+        await this.adminHome(context, true);
+        await context.answerCbQuery('Yangi turnir boshlandi. Ballar 0 dan!', { show_alert: true });
+        return;
+      }
       if (parts[0] === 'week' && parts[1]) await this.adminWeek(context, parts[1], true);
       if (parts[0] === 'user' && parts[1]) await this.adminPlayer(context, parts[1], true);
       if (parts[0] === 'pay' && parts[1] && parts[2]) {

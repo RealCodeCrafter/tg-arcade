@@ -140,7 +140,7 @@ describe('Telegram bot buttons', () => {
       await admin(owner);
       expect(adminOverview).toHaveBeenCalledWith(5661241603);
       expect(owner.reply.mock.calls[0][0]).toContain('Bu hafta o‘ynagan: 8');
-      expect(owner.reply.mock.calls[0][1].reply_markup.inline_keyboard).toHaveLength(2);
+      expect(owner.reply.mock.calls[0][1].reply_markup.inline_keyboard).toHaveLength(3);
   });
 
   it('protects admin callbacks and allows owner to inspect a player', async () => {
@@ -156,5 +156,16 @@ describe('Telegram bot buttons', () => {
       await callback(owner);
       expect(adminPlayer).toHaveBeenCalledWith(5661241603, '456');
       expect(owner.editMessageText).toHaveBeenCalled();
+  });
+
+  it('asks for confirmation before restarting a tournament', async () => {
+    const adminRestart = jest.fn().mockResolvedValue({});
+    const service = new TelegramBotService({ adminRestart } as unknown as ArcadeService);
+    await service.onModuleInit();
+    const callback = mockBot.action.mock.calls[0][1];
+    const context = { from: { id: 5661241603 }, match: ['admin:restart', 'restart'], answerCbQuery: jest.fn(), editMessageText: jest.fn() };
+    await callback(context);
+    expect(adminRestart).not.toHaveBeenCalled();
+    expect(context.editMessageText.mock.calls[0][1].reply_markup.inline_keyboard[0][0].callback_data).toBe('admin:restartconfirm');
   });
 });

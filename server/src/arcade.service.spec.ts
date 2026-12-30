@@ -175,6 +175,15 @@ describe('ArcadeService weekly tournament', () => {
     await expect(service.adminMarkPaid(123, 'week', 1)).rejects.toThrow('Admin access required');
   });
 
+  it('restarts an unfinished tournament without finalizing winners', async () => {
+    const { service, tx } = setup();
+    const next = await service.adminRestart(5661241603);
+    expect(tx.tournament.update).toHaveBeenCalledWith({ where: { id: current.id }, data: { status: 'cancelled' } });
+    expect(tx.tournamentWinner.createMany).not.toHaveBeenCalled();
+    expect(tx.tournament.create).toHaveBeenCalledWith({ data: expect.objectContaining({ startsAt: now, endsAt: new Date(now.getTime() + 7 * 86400000) }) });
+    expect(next.status).toBe('active');
+  });
+
   it('adds only nine bonus points once for a completed 10x rewarded round', async () => {
     const { service, prisma, tx } = setup();
     prisma.user.findUnique.mockResolvedValue({ id: 'user' });
