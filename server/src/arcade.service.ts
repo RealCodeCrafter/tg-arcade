@@ -391,7 +391,6 @@ export class ArcadeService {
     const tournament = await this.ensureCurrentTournament();
     if (session.tournamentId && session.tournamentId !== tournament.id) throw new BadRequestException('Turnir tugadi.');
     const secret = process.env.ADSGRAM_REWARD_SECRET;
-    if (process.env.NODE_ENV === 'production' && !secret) throw new BadRequestException('Reklama tasdiqlash sozlanmagan.');
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${user.id}))`;
       const current = await tx.gameSession.findUnique({ where: { id: session.id } });

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Play, RotateCcw, Volume2 } from 'lucide-react'
 import './App.css'
-import { fruitBombChance, fruitSpawnInterval, gameClient, gameErrorMessage, gameResultMessage, hubUrl, playGameTone, unlockGameSound } from '../../game-client'
+import { fruitBombChance, fruitSpawnInterval, gameClient, gameErrorMessage, gameResultMessage, hubUrl, playGameTone, rewardErrorMessage, unlockGameSound } from '../../game-client'
 
 type Fruit = { id: number; x: number; drift: number; spin: number; duration: number; expiresAt: number; kind: 'apple' | 'orange' | 'watermelon' | 'bomb'; emoji: string }
 
@@ -62,8 +62,8 @@ export default function App() {
       if (token !== round.current) return
       if (result.rewarded) { setRewardedScore(result.totalScore ?? score * 10); setRewardStatus('10x ball qo‘shildi!') }
       else setRewardStatus(result.pending ? 'Reklama tasdiqlanmoqda. Birozdan keyin qayta urinib ko‘ring.' : 'Reklama tugamadi. Oddiy ballingiz saqlandi.')
-    } catch {
-      if (token === round.current) setRewardStatus('Reklama hozir mavjud emas. Oddiy ballingiz saqlandi.')
+    } catch (error) {
+      if (token === round.current) setRewardStatus(rewardErrorMessage(error))
     } finally { if (token === round.current) setRewardBusy(false) }
   }
 

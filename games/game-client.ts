@@ -5,7 +5,8 @@ type Session = { id: string }
 type Result = { accepted: boolean; scoreAdded: number; alreadySaved?: boolean }
 type RewardResult = { rewarded: boolean; pending?: boolean; bonus?: number; totalScore?: number }
 
-type Adsgram = { init: (options: { blockId: string; debug?: boolean }) => { show: () => Promise<{ done?: boolean; error?: boolean }> } }
+type AdController = { show: () => Promise<{ done?: boolean; error?: boolean }>; addEventListener?: (event: string, callback: () => void) => void; removeEventListener?: (event: string, callback: () => void) => void }
+type Adsgram = { init: (options: { blockId: string; debug?: boolean }) => AdController }
 let adsReady: Promise<Adsgram> | undefined
 
 export const showRewardedAd = () => {
@@ -27,8 +28,14 @@ export const showRewardedAd = () => {
   return adsReady.then(async (sdk) => {
     const blockId = import.meta.env.VITE_ADSGRAM_BLOCK_ID || '69036'
     const debug = import.meta.env.VITE_ADSGRAM_DEBUG === 'true' || import.meta.env.DEV
-    const result = await sdk.init({ blockId, debug }).show().catch(() => undefined)
-    return Boolean(result?.done && !result.error)
+    const controller = sdk.init({ blockId, debug })
+    let rewarded = false
+    const onReward = () => { rewarded = true }
+    controller.addEventListener?.('onReward', onReward)
+    try {
+      const result = await controller.show().catch(() => undefined)
+      return rewarded || Boolean(result?.done && !result.error)
+    } finally { controller.removeEventListener?.('onReward', onReward) }
   })
 }
 
@@ -50,6 +57,14 @@ export const gameErrorMessage = (error: Error) => {
   if (error.message.includes('Turnir tugadi')) return 'Turnir tugadi. Yangi haftada o‘yinni qayta boshlang.'
   if (error.message.includes('Invalid or completed game session')) return 'Bu raund allaqachon yakunlangan.'
   return 'Ball saqlanmadi. Qayta urinib ko‘ring.'
+}
+
+export const rewardErrorMessage = (error: unknown) => {
+  if (error instanceof RequestError) {
+    if (error.status === 400 || error.status === 403) return error.message
+    return 'Bonus hozir saqlanmadi. Qayta urinib ko‘ring.'
+  }
+  return 'Reklama hozir mavjud emas. Oddiy ballingiz saqlandi.'
 }
 
 let audio: AudioContext | undefined
@@ -305,7 +320,13 @@ export function gameClient(slug: GameSlug) {
     const session = current.session
     if (!session) return { rewarded: false }
     for (let attempt = 0; attempt < 15; attempt += 1) {
-      const claim = await request('/ads/reward', { sessionId: session.id, provider: 'adsgram', done: true }) as RewardResult
+      let claim: RewardResult
+      try { claim = await request('/ads/reward', { sessionId: session.id, provider: 'adsgram', done: true }) as RewardResult }
+      catch (error) {
+        if (!transient(error) || attempt === 14) throw error
+        await new Promise((resolve) => window.setTimeout(resolve, 1000))
+        continue
+      }
       if (claim.rewarded || !claim.pending) return claim
       await new Promise((resolve) => window.setTimeout(resolve, 1000))
     }

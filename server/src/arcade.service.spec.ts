@@ -215,4 +215,24 @@ describe('ArcadeService weekly tournament', () => {
       else process.env.ADSGRAM_REWARD_SECRET = previous;
     }
   });
+
+  it('accepts an SDK completion in production when optional server verification is not configured', async () => {
+    const { service, prisma, tx } = setup();
+    const secret = process.env.ADSGRAM_REWARD_SECRET;
+    const environment = process.env.NODE_ENV;
+    delete process.env.ADSGRAM_REWARD_SECRET;
+    process.env.NODE_ENV = 'production';
+    try {
+      prisma.user.findUnique.mockResolvedValue({ id: 'user' });
+      const session = { id: 'session', userId: 'user', tournamentId: current.id, endedAt: now, isVerified: true, score: 15, rewardClaimed: false };
+      prisma.gameSession.findUnique.mockResolvedValue(session);
+      tx.gameSession.findUnique.mockResolvedValue(session);
+      expect(await service.rewardAd({ id: 1 }, { sessionId: 'session', provider: 'adsgram', done: true })).toEqual({ rewarded: true, bonus: 135, totalScore: 150 });
+    } finally {
+      if (secret === undefined) delete process.env.ADSGRAM_REWARD_SECRET;
+      else process.env.ADSGRAM_REWARD_SECRET = secret;
+      if (environment === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = environment;
+    }
+  });
 });
