@@ -58,6 +58,15 @@ declare global {
 const apiBase = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/+$/, '')
 const API_URL = apiBase.endsWith('/api') ? apiBase : `${apiBase}/api`
 
+const initialSeconds = () => {
+  const now = new Date()
+  const end = new Date(now)
+  end.setUTCHours(16, 0, 0, 0)
+  end.setUTCDate(end.getUTCDate() + (7 - end.getUTCDay()) % 7)
+  if (end <= now) end.setUTCDate(end.getUTCDate() + 7)
+  return Math.max(0, Math.ceil((end.getTime() - now.getTime()) / 1000))
+}
+
 let telegramReady: Promise<void> | undefined
 const waitForTelegram = () => {
   if (window.Telegram?.WebApp || !document.getElementById('telegram-sdk')) return Promise.resolve()
@@ -73,7 +82,7 @@ const waitForTelegram = () => {
 }
 
 const apiFetch = async (path: string, options: RequestInit = {}) => {
-  await waitForTelegram()
+  if (!['/health', '/tournament', '/leaderboard', '/winners'].includes(path)) await waitForTelegram()
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
     headers: {
@@ -149,7 +158,7 @@ function ReferralCard({ stats, bonus, copied, share, copy, error, manualLink }: 
 function App() {
   const telegramWebApp = window.Telegram?.WebApp
   const [activeTab, setActiveTab] = useState<'home' | 'rank' | 'friends' | 'profile'>('home')
-  const [seconds, setSeconds] = useState(0)
+  const [seconds, setSeconds] = useState(initialSeconds)
   const [copied, setCopied] = useState(false)
   const [shareError, setShareError] = useState('')
   const [manualCopy, setManualCopy] = useState(false)
@@ -231,9 +240,9 @@ function App() {
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      if (apiTournament?.endsAt) {
-        setSeconds(Math.max(0, Math.ceil((new Date(apiTournament.endsAt).getTime() - Date.now()) / 1000)))
-      }
+      setSeconds(apiTournament?.endsAt
+        ? Math.max(0, Math.ceil((new Date(apiTournament.endsAt).getTime() - Date.now()) / 1000))
+        : initialSeconds())
     }, 1000)
     return () => window.clearInterval(timer)
   }, [apiTournament?.endsAt])

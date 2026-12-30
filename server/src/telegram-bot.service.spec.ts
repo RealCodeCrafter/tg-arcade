@@ -73,10 +73,10 @@ describe('Telegram bot buttons', () => {
     expect(context.reply).toHaveBeenCalledWith(expect.any(String), {
       reply_markup: { inline_keyboard: [[expect.objectContaining({ text: 'O‘yna Pul Topni ochish', web_app: { url: 'https://example.com' } })]] },
     });
-    expect(mockBot.action).not.toHaveBeenCalled();
+    expect(mockBot.action).toHaveBeenCalledWith(expect.any(RegExp), expect.any(Function));
     const message = context.reply.mock.calls[0][0];
-    expect(message).toContain('Pichoq Aylana');
-    expect(message).toContain('Meva Kes');
+    expect(message).not.toContain('Pichoq Aylana');
+    expect(message).not.toContain('Meva Kes');
     expect(message).toContain('200 000 so‘m');
     expect(message).toContain('100 000 so‘m');
     expect(message).toContain('Telegram Premium');
@@ -84,5 +84,39 @@ describe('Telegram bot buttons', () => {
     expect(mockBot.telegram.callApi).toHaveBeenCalledWith('setChatMenuButton', {
       menu_button: { type: 'web_app', text: 'O‘yna', web_app: { url: 'https://example.com' } },
     });
+  });
+
+  it('rejects /admin for other users and displays admin statistics for the owner', async () => {
+      const adminOverview = jest.fn().mockResolvedValue({
+        tournament: { startsAt: new Date('2026-12-27T16:00:00Z'), endsAt: new Date('2027-01-03T16:00:00Z') },
+        users: 42, players: 8, scored: 10, rounds: 25, points: 900,
+      });
+      const service = new TelegramBotService({ adminOverview } as unknown as ArcadeService);
+      await service.onModuleInit();
+      const admin = mockBot.command.mock.calls.find(([name]) => name === 'admin')?.[1];
+      const denied = { from: { id: 123 }, reply: jest.fn().mockResolvedValue(undefined) };
+      await admin(denied);
+      expect(denied.reply).toHaveBeenCalledWith('Bu bo‘lim faqat administrator uchun.');
+      expect(adminOverview).not.toHaveBeenCalled();
+      const owner = { from: { id: 5661241603 }, reply: jest.fn().mockResolvedValue(undefined) };
+      await admin(owner);
+      expect(adminOverview).toHaveBeenCalledWith(5661241603);
+      expect(owner.reply.mock.calls[0][0]).toContain('Bu hafta o‘ynagan: 8');
+      expect(owner.reply.mock.calls[0][1].reply_markup.inline_keyboard).toHaveLength(2);
+  });
+
+  it('protects admin callbacks and allows owner to inspect a player', async () => {
+      const adminPlayer = jest.fn().mockResolvedValue(null);
+      const service = new TelegramBotService({ adminPlayer } as unknown as ArcadeService);
+      await service.onModuleInit();
+      const callback = mockBot.action.mock.calls[0][1];
+      const denied = { from: { id: 123 }, match: ['admin:user:456', 'user:456'], answerCbQuery: jest.fn() };
+      await callback(denied);
+      expect(denied.answerCbQuery).toHaveBeenCalledWith('Ruxsat yo‘q', { show_alert: true });
+      expect(adminPlayer).not.toHaveBeenCalled();
+      const owner = { from: { id: 5661241603 }, match: ['admin:user:456', 'user:456'], answerCbQuery: jest.fn(), editMessageText: jest.fn() };
+      await callback(owner);
+      expect(adminPlayer).toHaveBeenCalledWith(5661241603, '456');
+      expect(owner.editMessageText).toHaveBeenCalled();
   });
 });

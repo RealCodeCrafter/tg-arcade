@@ -166,4 +166,11 @@ describe('ArcadeService weekly tournament', () => {
     ]) } });
     expect((await service.winners()).map((week) => week.weekLabel)).toEqual(['1-hafta', '2-hafta']);
   });
+
+  it('restricts admin reports to the owner', async () => {
+    const { service } = setup();
+    await expect(service.adminOverview(123)).rejects.toThrow('Admin access required');
+    await expect(service.adminTop(123)).rejects.toThrow('Admin access required');
+    await expect(service.adminMarkPaid(123, 'week', 1)).rejects.toThrow('Admin access required');
+  });
 });

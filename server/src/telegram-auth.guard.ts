@@ -1,9 +1,15 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Injectable, SetMetadata, UnauthorizedException } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { createHmac } from 'node:crypto';
+
+export const Public = () => SetMetadata('arcadePublic', true);
 
 @Injectable()
 export class TelegramAuthGuard implements CanActivate {
+  constructor(private readonly reflector: Reflector) {}
+
   canActivate(context: ExecutionContext): boolean {
+    if (this.reflector.getAllAndOverride<boolean>('arcadePublic', [context.getHandler(), context.getClass()])) return true;
     const request = context.switchToHttp().getRequest();
     const initData = request.headers['x-telegram-init-data'] as string | undefined;
 

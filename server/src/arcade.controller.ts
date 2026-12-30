@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Headers, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ArcadeService } from './arcade.service';
-import { TelegramAuthGuard } from './telegram-auth.guard';
+import { Public, TelegramAuthGuard } from './telegram-auth.guard';
 
 @Controller('api')
 @UseGuards(TelegramAuthGuard)
@@ -8,6 +8,7 @@ export class ArcadeController {
   constructor(private readonly arcade: ArcadeService) {}
 
   @Get('health')
+  @Public()
   health() {
     return { ok: true, service: 'tg-arcade', timestamp: new Date().toISOString() };
   }
@@ -18,16 +19,19 @@ export class ArcadeController {
   }
 
   @Get('tournament')
+  @Public()
   tournament() {
     return this.arcade.currentTournament();
   }
 
   @Get('leaderboard')
+  @Public()
   leaderboard() {
     return this.arcade.leaderboard();
   }
 
   @Get('winners')
+  @Public()
   winners() {
     return this.arcade.winners();
   }

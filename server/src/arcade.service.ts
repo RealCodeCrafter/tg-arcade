@@ -6,10 +6,85 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const MIN_POINT_INTERVAL_MS: Record<string, number> = { tap: 150, dodge: 600, memory: 500 };
 const MIN_ACTION_INTERVAL_MS = 50;
 const REFERRAL_BONUS = 100;
+export const ADMIN_TELEGRAM_ID = '5661241603';
 
 @Injectable()
 export class ArcadeService {
   constructor(private readonly prisma: PrismaService) {}
+
+  private assertAdmin(telegramId: string | number | undefined) {
+    if (String(telegramId ?? '') !== ADMIN_TELEGRAM_ID) throw new ForbiddenException('Admin access required');
+  }
+
+  async adminOverview(telegramId: string | number | undefined) {
+    this.assertAdmin(telegramId);
+    const tournament = await this.ensureCurrentTournament();
+    const [users, players, scored, points, rounds] = await Promise.all([
+      this.prisma.user.count(),
+      this.prisma.gameSession.findMany({ where: { tournamentId: tournament.id, endedAt: { not: null }, isVerified: true }, distinct: ['userId'], select: { userId: true } }),
+      this.prisma.weeklyScore.count({ where: { tournamentId: tournament.id, score: { gt: 0 } } }),
+      this.prisma.weeklyScore.aggregate({ where: { tournamentId: tournament.id }, _sum: { score: true } }),
+      this.prisma.gameSession.count({ where: { tournamentId: tournament.id, endedAt: { not: null } } }),
+    ]);
+    return { tournament, users, players: players.length, scored, points: points._sum.score ?? 0, rounds };
+  }
+
+  async adminTop(telegramId: string | number | undefined) {
+    this.assertAdmin(telegramId);
+    const tournament = await this.ensureCurrentTournament();
+    return this.prisma.weeklyScore.findMany({
+      where: { tournamentId: tournament.id, score: { gt: 0 } },
+      orderBy: [{ score: 'desc' }, { updatedAt: 'asc' }, { id: 'asc' }],
+      take: 10,
+      include: { user: { select: { telegramId: true, username: true, firstName: true } } },
+    });
+  }
+
+  async adminHistory(telegramId: string | number | undefined) {
+    this.assertAdmin(telegramId);
+    const current = await this.ensureCurrentTournament();
+    return this.prisma.tournament.findMany({
+      where: { status: 'finished' },
+      orderBy: { endsAt: 'desc' },
+      take: 8,
+      include: { winners: { orderBy: { place: 'asc' }, include: { user: { select: { telegramId: true, username: true, firstName: true } } } } },
+    }).then((weeks) => ({ current, weeks }));
+  }
+
+  async adminWeek(telegramId: string | number | undefined, id: string) {
+    this.assertAdmin(telegramId);
+    return this.prisma.tournament.findFirst({
+      where: { id, status: 'finished' },
+      include: { winners: { orderBy: { place: 'asc' }, include: { user: { select: { telegramId: true, username: true, firstName: true } } } } },
+    });
+  }
+
+  async adminPlayer(telegramId: string | number | undefined, query: string) {
+    this.assertAdmin(telegramId);
+    const normalized = query.trim().replace(/^@/, '');
+    if (!normalized || normalized.length > 64) return null;
+    const tournament = await this.ensureCurrentTournament();
+    const user = await this.prisma.user.findFirst({
+      where: /^\d+$/.test(normalized) ? { telegramId: normalized } : { username: { equals: normalized, mode: 'insensitive' } },
+    });
+    if (!user) return null;
+    const [weekly, rounds, last] = await Promise.all([
+      this.prisma.weeklyScore.findUnique({ where: { tournamentId_userId: { tournamentId: tournament.id, userId: user.id } } }),
+      this.prisma.gameSession.groupBy({ by: ['gameSlug'], where: { userId: user.id, endedAt: { not: null } }, _count: { _all: true } }),
+      this.prisma.gameSession.findFirst({ where: { userId: user.id, endedAt: { not: null } }, orderBy: { endedAt: 'desc' } }),
+    ]);
+    return { user, weekly: weekly?.score ?? 0, rounds, last };
+  }
+
+  async adminMarkPaid(telegramId: string | number | undefined, tournamentId: string, place: number) {
+    this.assertAdmin(telegramId);
+    if (![1, 2, 3].includes(place)) throw new BadRequestException('Invalid winner place');
+    const result = await this.prisma.tournamentWinner.updateMany({
+      where: { tournamentId, place, tournament: { status: 'finished' }, status: { not: 'paid' } },
+      data: { status: 'paid', awardedAt: new Date() },
+    });
+    return result.count > 0;
+  }
 
   private nextWeekEnd(now: Date) {
     const end = new Date(now);

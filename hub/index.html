@@ -4,11 +4,13 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://telegram.org" crossorigin />
     <title>O‘yna Pul Top</title>
+    <script>if(window.Telegram?.WebApp){window.Telegram.WebApp.ready();window.Telegram.WebApp.expand()}</script>
   </head>
   <body>
     <div id="root"></div>
-    <script id="telegram-sdk" src="https://telegram.org/js/telegram-web-app.js" async></script>
+    <script id="telegram-sdk" src="https://telegram.org/js/telegram-web-app.js" async onload="window.Telegram?.WebApp?.ready();window.Telegram?.WebApp?.expand()"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
