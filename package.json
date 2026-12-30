@@ -1,0 +1,17 @@
+{
+  "name": "tg-arcade",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev:server": "npm --prefix server run start:dev",
+    "dev:hub": "npm --prefix hub run dev",
+    "dev:tap": "npm --prefix games/game-1-tap run dev",
+    "dev:dodge": "npm --prefix games/game-2-dodge run dev",
+    "dev:memory": "npm --prefix games/game-3-memory run dev",
+    "build": "npm --prefix server run build && npm --prefix hub run build && npm --prefix games/game-1-tap run build && npm --prefix games/game-2-dodge run build && npm --prefix games/game-3-memory run build"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
+}

@@ -1,0 +1,87 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id             String        @id @default(cuid())
+  telegramId     String        @unique
+  username       String?
+  firstName      String?
+  photoUrl       String?
+  invitedById    String?
+  invitedBy      User?         @relation("Invites", fields: [invitedById], references: [id])
+  invites        User[]        @relation("Invites")
+  totalScore     Int           @default(0)
+  energy         Int           @default(5)
+  verifiedInvites Int          @default(0)
+  starsBalance   Int           @default(0)
+  sessions       GameSession[]
+  weeklyScores   WeeklyScore[]
+  tournamentWins TournamentWinner[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+}
+
+model Tournament {
+  id        String   @id @default(cuid())
+  title     String
+  startsAt  DateTime
+  endsAt    DateTime
+  prizesJson Json
+  status    String   @default("active")
+  createdAt DateTime @default(now())
+  weeklyScores WeeklyScore[]
+  winners      TournamentWinner[]
+  sessions     GameSession[]
+}
+
+model WeeklyScore {
+  id           String     @id @default(cuid())
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id])
+  userId       String
+  user         User       @relation(fields: [userId], references: [id])
+  score        Int        @default(0)
+  updatedAt    DateTime   @updatedAt
+
+  @@unique([tournamentId, userId])
+}
+
+model TournamentWinner {
+  id           String     @id @default(cuid())
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id])
+  userId       String
+  user         User       @relation(fields: [userId], references: [id])
+  place        Int
+  score        Int
+  status       String     @default("pending_payout")
+  awardedAt    DateTime?
+  createdAt    DateTime   @default(now())
+
+  @@unique([tournamentId, place])
+}
+
+model GameSession {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id])
+  gameSlug     String
+  tournamentId String?
+  tournament   Tournament? @relation(fields: [tournamentId], references: [id])
+  startedAt    DateTime @default(now())
+  endedAt      DateTime?
+  score        Int      @default(0)
+  adWatched    Boolean  @default(false)
+  isVerified   Boolean  @default(false)
+  actionsCount Int      @default(0)
+  durationMs   Int      @default(0)
+  clientHash   String?
+  ipHash       String?
+  createdAt    DateTime @default(now())
+}

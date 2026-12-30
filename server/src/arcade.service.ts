@@ -1,0 +1,311 @@
+import { BadRequestException, Injectable, ForbiddenException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { PrismaService } from './prisma.service';
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const MIN_POINT_INTERVAL_MS: Record<string, number> = { tap: 300, dodge: 600, memory: 500 };
+const MIN_ACTION_INTERVAL_MS = 50;
+const REFERRAL_BONUS = 100;
+
+@Injectable()
+export class ArcadeService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  private nextWeekEnd(now: Date) {
+    const end = new Date(now);
+    end.setUTCHours(16, 0, 0, 0);
+    const daysUntilSunday = (7 - end.getUTCDay()) % 7;
+    end.setUTCDate(end.getUTCDate() + daysUntilSunday);
+    if (end <= now) end.setUTCDate(end.getUTCDate() + 7);
+    return end;
+  }
+
+  private tournamentData(startsAt: Date, endsAt: Date) {
+    return {
+      title: 'O‘yna Pul Top',
+      startsAt,
+      endsAt,
+      prizesJson: [
+        { place: 1, title: '200 000 sum' },
+        { place: 2, title: '100 000 sum' },
+        { place: 3, title: 'Telegram Premium' },
+      ],
+      status: 'active',
+    };
+  }
+
+  async authenticate(telegramUser: any, startParam?: string) {
+    const telegramId = String(telegramUser?.id ?? '');
+    if (!telegramId) throw new BadRequestException('Telegram user is missing');
+
+    let invitedById: string | undefined;
+    if (startParam) {
+      const inviter = await this.prisma.user.findUnique({ where: { id: startParam } });
+      if (inviter && inviter.telegramId !== telegramId) invitedById = inviter.id;
+    }
+
+    const existing = await this.prisma.user.findUnique({ where: { telegramId } });
+    const user = await this.prisma.user.upsert({
+      where: { telegramId },
+      update: {
+        username: telegramUser.username ?? null,
+        firstName: telegramUser.first_name ?? null,
+        photoUrl: telegramUser.photo_url ?? null,
+        ...(existing && !existing.invitedById && invitedById ? { invitedById } : {}),
+      },
+      create: {
+        telegramId,
+        username: telegramUser.username ?? null,
+        firstName: telegramUser.first_name ?? null,
+        photoUrl: telegramUser.photo_url ?? null,
+        invitedById,
+      },
+    });
+    const tournament = await this.ensureCurrentTournament();
+    const weekly = await this.prisma.weeklyScore.findUnique({
+      where: { tournamentId_userId: { tournamentId: tournament.id, userId: user.id } },
+    });
+    return {
+      ...user,
+      weeklyScore: weekly?.score ?? 0,
+      tournamentId: tournament.id,
+    };
+  }
+
+  private async ensureCurrentTournament() {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(74105291)`;
+      const active = await tx.tournament.findFirst({
+        where: { status: 'active' },
+        orderBy: { startsAt: 'desc' },
+      });
+      const now = new Date();
+      if (active && active.endsAt > now) return active;
+
+      if (active) {
+        const top = await tx.weeklyScore.findMany({
+          where: { tournamentId: active.id, score: { gt: 0 } },
+          orderBy: [{ score: 'desc' }, { updatedAt: 'asc' }, { id: 'asc' }],
+          take: 3,
+        });
+        await tx.tournamentWinner.createMany({
+          data: top.map((entry, index) => ({
+            tournamentId: active.id, userId: entry.userId, place: index + 1, score: entry.score, status: 'pending_payout',
+          })),
+          skipDuplicates: true,
+        });
+        await tx.tournament.update({ where: { id: active.id }, data: { status: 'finished' } });
+      }
+
+      if (active) {
+        const endsAt = new Date(active.endsAt.getTime() + Math.max(1, Math.floor((now.getTime() - active.endsAt.getTime()) / WEEK_MS) + 1) * WEEK_MS);
+        return tx.tournament.create({ data: this.tournamentData(new Date(endsAt.getTime() - WEEK_MS), endsAt) });
+      }
+      const endsAt = this.nextWeekEnd(now);
+      return tx.tournament.create({ data: this.tournamentData(new Date(endsAt.getTime() - WEEK_MS), endsAt) });
+    });
+  }
+
+  async currentTournament() {
+    const tournament = await this.ensureCurrentTournament();
+    const previous = await this.prisma.tournament.findFirst({
+      where: { status: 'finished' },
+      orderBy: { endsAt: 'desc' },
+      include: { winners: { include: { user: true }, orderBy: { place: 'asc' } } },
+    });
+    return {
+      ...tournament,
+      rolloverNotice: previous && Math.abs(tournament.startsAt.getTime() - previous.endsAt.getTime()) <= 60_000
+        && Date.now() - tournament.startsAt.getTime() < 24 * 60 * 60 * 1000
+        ? {
+            previousTitle: previous.title,
+            previousId: previous.id,
+            winners: previous.winners.map((winner) => ({
+              place: winner.place,
+              score: winner.score,
+              name: winner.user.firstName || winner.user.username || 'O‘yinchi',
+            })),
+          }
+        : null,
+    };
+  }
+
+  async leaderboard() {
+    const tournament = await this.ensureCurrentTournament();
+    const scores = await this.prisma.weeklyScore.findMany({
+      where: { tournamentId: tournament.id, score: { gt: 0 } },
+      orderBy: [{ score: 'desc' }, { updatedAt: 'asc' }, { id: 'asc' }],
+      take: 50,
+      include: { user: { select: { id: true, firstName: true, username: true, photoUrl: true, verifiedInvites: true } } },
+    });
+    return scores.map((entry, index) => ({
+      rank: index + 1,
+      id: entry.user.id,
+      firstName: entry.user.firstName,
+      username: entry.user.username,
+      photoUrl: entry.user.photoUrl,
+      score: entry.score,
+      verifiedInvites: entry.user.verifiedInvites,
+    }));
+  }
+
+  async winners() {
+    const tournaments = await this.prisma.tournament.findMany({
+      where: { status: 'finished' },
+      orderBy: { endsAt: 'desc' },
+      include: { winners: { include: { user: true }, orderBy: { place: 'asc' } } },
+    });
+    return tournaments.map((tournament, index) => ({
+      id: tournament.id,
+      weekLabel: `${index + 1}-hafta`,
+      title: tournament.title,
+      startsAt: tournament.startsAt,
+      endsAt: tournament.endsAt,
+      winners: tournament.winners.map((winner) => ({
+        place: winner.place,
+        score: winner.score,
+        status: winner.status,
+        name: winner.user.firstName || winner.user.username || 'O‘yinchi',
+        avatar: (winner.user.firstName || winner.user.username || 'P').slice(0, 2).toUpperCase(),
+      })),
+    }));
+  }
+
+  async startGame(telegramUser: any, userId: string | undefined, forwardedFor?: string, slug?: string) {
+    const telegramId = String(telegramUser?.id ?? '');
+    if (!telegramId) throw new ForbiddenException('Telegram user is missing');
+    const user = await this.prisma.user.findUnique({ where: { telegramId } });
+    if (!user) throw new ForbiddenException('User is not registered');
+    if (userId && userId !== user.id) throw new ForbiddenException('User does not match Telegram account');
+
+    const ipHash = forwardedFor ? createHash('sha256').update(forwardedFor).digest('hex') : null;
+    const allowedSlugs = ['tap', 'dodge', 'memory'];
+    if (!slug || !allowedSlugs.includes(slug)) throw new BadRequestException('Unknown game slug');
+    const tournament = await this.ensureCurrentTournament();
+    return this.prisma.gameSession.create({
+      data: { userId: user.id, gameSlug: slug, ipHash, tournamentId: tournament.id },
+    });
+  }
+
+  async finishGame(telegramUser: any, body: {
+    sessionId: string;
+    score: number;
+    durationMs: number;
+    actionsCount: number;
+    adWatched?: boolean;
+  }, slug?: string) {
+    const session = await this.prisma.gameSession.findUnique({ where: { id: body.sessionId } });
+    if (!session) throw new BadRequestException('Invalid or completed game session');
+    if (slug && slug !== session.gameSlug) throw new BadRequestException('Session belongs to another game');
+
+    const telegramId = String(telegramUser?.id ?? '');
+    const user = await this.prisma.user.findUnique({ where: { telegramId } });
+    if (!user || session.userId !== user.id) throw new ForbiddenException('Session belongs to another user');
+    if (session.endedAt) {
+      if (session.score === body.score && session.durationMs === body.durationMs && session.actionsCount === body.actionsCount) {
+        return { accepted: session.isVerified, scoreAdded: session.score, sessionId: session.id, alreadySaved: true };
+      }
+      throw new BadRequestException('Invalid or completed game session');
+    }
+
+    if (!Number.isSafeInteger(body.score) || body.score < 0) {
+      throw new BadRequestException('Score is outside permitted limits');
+    }
+    if (!Number.isSafeInteger(body.durationMs) || !Number.isSafeInteger(body.actionsCount) || body.actionsCount < 0
+      || body.durationMs < 500 || body.actionsCount > Math.ceil(body.durationMs / MIN_ACTION_INTERVAL_MS) + 10) {
+      throw new BadRequestException('Session telemetry is invalid');
+    }
+    if (body.score > body.actionsCount) throw new BadRequestException('Score exceeds recorded game actions');
+    const minPointInterval = MIN_POINT_INTERVAL_MS[session.gameSlug] ?? 600;
+    if (body.score > Math.ceil(body.durationMs / minPointInterval) + 2) throw new BadRequestException('Ball tezligi tekshiruvdan o‘tmadi. Qayta urinib ko‘ring.');
+    if (body.durationMs > Date.now() - session.startedAt.getTime() + 1000) {
+      throw new BadRequestException('Session duration exceeds elapsed time');
+    }
+
+    const verified = body.actionsCount >= 1 && body.durationMs >= 1000;
+    const tournament = await this.ensureCurrentTournament();
+    if (session.tournamentId && session.tournamentId !== tournament.id
+      || !session.tournamentId && session.startedAt < tournament.startsAt) {
+      throw new BadRequestException('Turnir tugadi. Yangi haftada o‘yinni qayta boshlang.');
+    }
+    const scoreAdded = verified ? body.score : 0;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${user.id}:${session.gameSlug}`}))`;
+      const currentSession = await tx.gameSession.findUnique({ where: { id: session.id } });
+      if (!currentSession || currentSession.endedAt) throw new BadRequestException('Invalid or completed game session');
+      await tx.gameSession.update({
+        where: { id: session.id },
+        data: {
+          endedAt: new Date(),
+          score: scoreAdded,
+          durationMs: body.durationMs,
+          actionsCount: body.actionsCount,
+          adWatched: Boolean(body.adWatched),
+          isVerified: verified,
+        },
+      });
+      await tx.user.update({
+        where: { id: user.id },
+        data: { totalScore: { increment: scoreAdded } },
+      });
+      if (scoreAdded > 0) await tx.weeklyScore.upsert({
+        where: { tournamentId_userId: { tournamentId: tournament.id, userId: user.id } },
+        create: { tournamentId: tournament.id, userId: user.id, score: scoreAdded },
+        update: { score: { increment: scoreAdded } },
+      });
+    });
+
+    if (verified && scoreAdded > 0 && user.invitedById) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${user.id}))`;
+        const previousVerifiedSessions = await tx.gameSession.count({
+          where: { userId: user.id, isVerified: true, score: { gt: 0 }, id: { not: session.id } },
+        });
+        if (previousVerifiedSessions !== 0) return;
+        await tx.user.update({
+          where: { id: user.invitedById! },
+          data: { verifiedInvites: { increment: 1 }, totalScore: { increment: REFERRAL_BONUS } },
+        });
+        await tx.weeklyScore.upsert({
+          where: { tournamentId_userId: { tournamentId: tournament.id, userId: user.invitedById! } },
+          create: { tournamentId: tournament.id, userId: user.invitedById!, score: REFERRAL_BONUS },
+          update: { score: { increment: REFERRAL_BONUS } },
+        });
+      });
+    }
+
+    return { accepted: verified, scoreAdded, sessionId: session.id };
+  }
+
+  async referral(telegramUser: any) {
+    const telegramId = String(telegramUser?.id ?? '');
+    const user = await this.prisma.user.findUnique({ where: { telegramId } });
+    if (!user) throw new ForbiddenException('User is not registered');
+
+    const invites = await this.prisma.user.findMany({
+      where: { invitedById: user.id },
+      select: { id: true, firstName: true, username: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    return {
+      code: user.id,
+      verifiedInvites: user.verifiedInvites,
+      bonus: REFERRAL_BONUS,
+      link: `https://t.me/${process.env.BOT_USERNAME || 'talentai_recruit_bot'}/${process.env.TELEGRAM_MINI_APP || 'app'}?startapp=${user.id}`,
+      invites,
+    };
+  }
+
+  async rewardAd(telegramUser: any, body: { sessionId: string; provider?: string }) {
+    if (!body.sessionId) throw new BadRequestException('sessionId is required');
+    const telegramId = String(telegramUser?.id ?? '');
+    const user = await this.prisma.user.findUnique({ where: { telegramId } });
+    if (!user) throw new ForbiddenException('User is not registered');
+
+    await this.prisma.gameSession.update({
+      where: { id: body.sessionId },
+      data: { adWatched: true },
+    });
+    return { rewarded: true, provider: body.provider ?? 'demo', energyGranted: 1 };
+  }
+}

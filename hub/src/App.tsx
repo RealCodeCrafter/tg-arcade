@@ -1,0 +1,497 @@
+import { useEffect, useMemo, useState } from 'react'
+import { motion } from 'framer-motion'
+import {
+  Check, CircleDollarSign, Copy, Gamepad2, Home, Share2, Trophy, UserRound, Users, Zap,
+} from 'lucide-react'
+import './App.css'
+
+type Game = {
+  slug: string
+  title: string
+  eyebrow: string
+  description: string
+  icon: string
+  accent: string
+  players: string
+  path: string
+}
+
+const games: Game[] = [
+  { slug: 'dodge', title: 'Qush Uchar', eyebrow: 'Teshikdan', description: 'Qushni ko‘tar, teshikdan o‘tkaz.', icon: 'bird', accent: '#55bfff', players: '8.7K', path: import.meta.env.VITE_DODGE_URL || 'http://localhost:5175' },
+  { slug: 'tap', title: 'Pichoq Aylana', eyebrow: 'Aniq otish', description: 'Aylanayotgan stolga bo‘sh joyga pichoq ot.', icon: 'knife', accent: '#ff9b40', players: '12.4K', path: import.meta.env.VITE_TAP_URL || 'http://localhost:5174' },
+  { slug: 'memory', title: 'Meva Kes', eyebrow: 'Kesish', description: 'Mevalarni barmoq bilan kes, bomba tegmasin.', icon: 'fruit', accent: '#55d99a', players: '6.2K', path: import.meta.env.VITE_MEMORY_URL || 'http://localhost:5176' },
+]
+
+declare global {
+  interface Window {
+    Telegram?: {
+      WebApp?: {
+        ready: () => void
+        expand: () => void
+        HapticFeedback?: {
+          notificationOccurred: (type: 'success' | 'error' | 'warning') => void
+          impactOccurred: (type: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft') => void
+        }
+        openLink: (url: string) => void
+        openTelegramLink: (url: string) => void
+        initData: string
+        initDataUnsafe?: { start_param?: string }
+      }
+    }
+  }
+}
+
+const telegramWebApp = window.Telegram?.WebApp
+const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3000/api'
+
+const apiFetch = async (path: string, options: RequestInit = {}) => {
+  const response = await fetch(`${API_URL}${path}`, {
+    ...options,
+    headers: {
+      'content-type': 'application/json',
+      'x-telegram-init-data': telegramWebApp?.initData ?? '',
+      ...options.headers,
+    },
+  })
+  if (!response.ok) throw new Error(`API ${response.status}`)
+  return response.json()
+}
+
+const copyText = async (text: string) => {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    // Older Telegram WebViews can expose Clipboard API without granting access.
+  }
+  const previousFocus = document.activeElement
+  const field = document.createElement('textarea')
+  field.value = text
+  field.setAttribute('readonly', '')
+  field.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none'
+  document.body.appendChild(field)
+  field.focus()
+  field.select()
+  field.setSelectionRange(0, text.length)
+  try {
+    return document.execCommand('copy')
+  } catch {
+    return false
+  } finally {
+    field.remove()
+    if (previousFocus instanceof HTMLElement) previousFocus.focus()
+  }
+}
+
+function ReferralActions({ copied, share, copy }: { copied: boolean; share: () => void; copy: () => void }) {
+  return (
+    <div className="referral-actions">
+      <button className="referral-share" onClick={share}><Share2 size={17} /> Do‘stni taklif qilish</button>
+      <button className="referral-copy" onClick={copy}>{copied ? <Check size={17} /> : <Copy size={17} />}{copied ? 'Link nusxalandi!' : 'Linkni nusxalash'}</button>
+    </div>
+  )
+}
+
+function ReferralCard({ stats, bonus, copied, share, copy, error, manualLink }: {
+  stats: { invited: number; verified: number }; bonus: number; copied: boolean; share: () => void; copy: () => void; error: string; manualLink?: string
+}) {
+  return (
+    <section className="home-invite">
+      <div className="invite-money">👥</div>
+      <div className="invite-copy">
+        <span>DO‘ST TAKLIF QIL — BALL OL</span>
+        <h2>Do‘stlarni taklif qil, ko‘proq ball ol</h2>
+        <p>Do‘sting havolang orqali kirib, o‘yinlardan birini to‘liq yakunlab kamida 1 ball olsa, sen <strong>+{bonus} ball</strong> olasan. Har bir tasdiqlangan do‘st uchun bonus beriladi.</p>
+        <div className="invite-mini-stats">
+          <div><strong>{stats.invited}</strong><small>TAKLIF QILINGAN</small></div>
+          <div><strong>{stats.verified}</strong><small>TASDIQLANGAN</small></div>
+          <div><strong>+{bonus}</strong><small>HAR DO‘ST UCHUN</small></div>
+        </div>
+        <ReferralActions copied={copied} share={share} copy={copy} />
+        {error && <p role="alert">{error}</p>}
+        {manualLink && <input className="referral-manual-link" aria-label="Taklif havolasi" value={manualLink} readOnly onFocus={(event) => event.currentTarget.select()} />}
+      </div>
+    </section>
+  )
+}
+
+function App() {
+  const [activeTab, setActiveTab] = useState<'home' | 'rank' | 'friends' | 'profile'>('home')
+  const [seconds, setSeconds] = useState(0)
+  const [copied, setCopied] = useState(false)
+  const [shareError, setShareError] = useState('')
+  const [manualCopy, setManualCopy] = useState(false)
+  const [apiLeaderboard, setApiLeaderboard] = useState<any[]>([])
+  const [apiTournament, setApiTournament] = useState<any>(null)
+  const [apiUser, setApiUser] = useState<any>(null)
+  const [winnerWeeks, setWinnerWeeks] = useState<any[]>([])
+  const [selectedWinnerWeek, setSelectedWinnerWeek] = useState('current')
+  const [dismissedRollover, setDismissedRollover] = useState(() => localStorage.getItem('rollover-dismissed') ?? '')
+  const [referralCode, setReferralCode] = useState('')
+  const [referralLink, setReferralLink] = useState('')
+  const [referralStats, setReferralStats] = useState({ invited: 0, verified: 0 })
+  const [referralBonus, setReferralBonus] = useState(100)
+  const [apiError, setApiError] = useState('')
+  const displayLeaderboard = apiLeaderboard.length
+    ? apiLeaderboard.map((player, index) => ({
+        rank: player.rank ?? index + 1,
+        name: player.firstName || player.username || 'O‘yinchi',
+        score: player.score ?? player.totalScore ?? 0,
+        avatar: (player.firstName || player.username || 'P').slice(0, 2).toUpperCase(),
+      }))
+    : []
+  const emptyLeader = { rank: 0, name: '', score: 0, avatar: '?' }
+  const topLeaders = [emptyLeader, emptyLeader, emptyLeader]
+  const podiumLeaders = [topLeaders[1] ?? emptyLeader, topLeaders[0] ?? emptyLeader, topLeaders[2] ?? emptyLeader]
+  const personalScore = apiUser?.weeklyScore ?? 0
+  const apiPersonalRank = apiUser?.id && apiLeaderboard.length
+    ? apiLeaderboard.findIndex((player) => player.id === apiUser.id) + 1
+    : -1
+  const personalRank = apiPersonalRank > 0 ? apiPersonalRank : '—'
+
+  useEffect(() => {
+    telegramWebApp?.ready()
+    telegramWebApp?.expand()
+  }, [])
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const auth = await apiFetch('/auth', {
+          method: 'POST',
+          body: JSON.stringify({ startParam: telegramWebApp?.initDataUnsafe?.start_param }),
+        })
+        setReferralCode(auth.id)
+        setApiUser(auth)
+        const [tour, board, referral, weeks] = await Promise.all([
+          apiFetch('/tournament'),
+          apiFetch('/leaderboard'),
+          apiFetch('/referral'),
+          apiFetch('/winners'),
+        ])
+        setApiTournament(tour)
+        setApiLeaderboard(board)
+        setReferralStats({ invited: referral.invites?.length ?? 0, verified: referral.verifiedInvites ?? 0 })
+        setReferralBonus(referral.bonus ?? 100)
+        setReferralLink(referral.link)
+        setWinnerWeeks(weeks)
+        setApiError('')
+      } catch {
+        setApiError('Ma’lumotlar yuklanmadi. Backend va PostgreSQL ishlayotganini tekshiring.')
+      }
+    }
+    void load()
+    const refresh = window.setInterval(() => { if (!document.hidden) void load() }, 15000)
+    const onFocus = () => void load()
+    window.addEventListener('focus', onFocus)
+    return () => { window.clearInterval(refresh); window.removeEventListener('focus', onFocus) }
+  }, [])
+
+  useEffect(() => {
+    if (!apiTournament?.endsAt) return
+    const remaining = Math.max(0, Math.floor((new Date(apiTournament.endsAt).getTime() - Date.now()) / 1000))
+    setSeconds(remaining)
+  }, [apiTournament])
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (apiTournament?.endsAt) {
+        setSeconds(Math.max(0, Math.ceil((new Date(apiTournament.endsAt).getTime() - Date.now()) / 1000)))
+      }
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [apiTournament?.endsAt])
+
+  const countdown = useMemo(() => {
+    const days = Math.floor(seconds / 86400)
+    const hours = Math.floor((seconds % 86400) / 3600)
+    const minutes = Math.floor((seconds % 3600) / 60)
+    const secs = seconds % 60
+    return [days, hours, minutes, secs].map((value) => String(value).padStart(2, '0'))
+  }, [seconds])
+
+  const currentWeekWinners = [1, 2, 3].map((place) => ({
+    place,
+    name: '?',
+    avatar: '?',
+    score: 0,
+    pending: true,
+  }))
+  const selectedWeek = selectedWinnerWeek === 'current'
+    ? { weekLabel: 'Joriy hafta', winners: currentWeekWinners, status: 'current' }
+    : winnerWeeks.find((week) => week.id === selectedWinnerWeek)
+  const rolloverNotice = apiTournament?.rolloverNotice
+  const showRolloverNotice = rolloverNotice && dismissedRollover !== rolloverNotice.previousId
+
+  const share = () => {
+    setShareError('')
+    setManualCopy(false)
+    if (!referralCode || !referralLink) {
+      setShareError('Havola tayyor emas. Qayta urinib ko‘ring.')
+      return
+    }
+    const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(referralLink)}&text=${encodeURIComponent('O‘yna Pul Topga qo‘shil — o‘yin o‘yna, ball yig‘, sovrin yut!')}`
+    try {
+      if (telegramWebApp?.openTelegramLink) telegramWebApp.openTelegramLink(shareUrl)
+      else if (telegramWebApp?.openLink) telegramWebApp.openLink(shareUrl)
+      else {
+        const opened = window.open(shareUrl, '_blank')
+        if (opened) opened.opener = null
+        else setShareError('Telegram ochilmadi. Brauzerda yangi oynani ruxsat bering yoki linkni nusxalang.')
+      }
+      telegramWebApp?.HapticFeedback?.notificationOccurred('success')
+    } catch {
+      setShareError('Telegram ochilmadi. Qayta urinib ko‘ring.')
+    }
+  }
+
+  const copy = async () => {
+    setShareError('')
+    setManualCopy(false)
+    if (!referralCode || !referralLink) {
+      setShareError('Havola tayyor emas. Qayta urinib ko‘ring.')
+      return
+    }
+    if (await copyText(referralLink)) {
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 2200)
+    } else {
+      setManualCopy(true)
+      setShareError('Avtomatik nusxalanmadi. Havolani belgilang va qo‘lda nusxalang.')
+    }
+  }
+
+  const openGame = (game: Game) => {
+    telegramWebApp?.HapticFeedback?.impactOccurred('medium')
+    const url = new URL(game.path, window.location.href)
+    if (telegramWebApp?.initData) url.hash = `arcadeInitData=${encodeURIComponent(telegramWebApp.initData)}`
+    window.location.href = url.toString()
+  }
+
+  return (
+    <main className="app-shell">
+      <div className="aurora aurora-one" />
+      <div className="aurora aurora-two" />
+
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-mark"><CircleDollarSign size={21} strokeWidth={2.2} /></div>
+          <div><span>O‘yna Pul Top</span><small>O‘YIN • BALL • SOVRIN</small></div>
+        </div>
+        <button className="profile" aria-label="Profilni ochish" onClick={() => setActiveTab('profile')}>
+          <span className="online-dot" />
+          <span className="avatar">V</span>
+        </button>
+      </header>
+
+      {showRolloverNotice && (
+        <div className="rollover-overlay">
+          <div className="rollover-modal" role="dialog" aria-modal="true" aria-labelledby="rollover-title">
+            <div className="rollover-trophy">🏆</div>
+            <span>YANGI HAFTA</span>
+            <h2 id="rollover-title">Yangi hafta boshlandi!</h2>
+            <p>Yangi haftada hammaning balli 0 dan boshlanadi. Oldingi hafta g‘oliblari aniqlandi.</p>
+            <div className="rollover-details">
+              <div><strong>0</strong><small>Joriy hafta balli</small></div>
+              <div><strong>3</strong><small>O‘yin turi</small></div>
+              <div><strong>TOP-3</strong><small>Yangi sovrin</small></div>
+            </div>
+            <button onClick={() => {
+              setDismissedRollover(rolloverNotice.previousId)
+              localStorage.setItem('rollover-dismissed', rolloverNotice.previousId)
+            }}>O‘ynashni boshlash</button>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'home' && (
+        <motion.section initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="content">
+          <section className="tournament-card">
+            <div className="tournament-glow" />
+            <div className="tournament-head">
+              <div>
+                <h1>{apiTournament?.title || 'O‘yna Pul Top'} <em>Haftalik Kubogi</em></h1>
+              </div>
+              <Trophy className="trophy" size={42} strokeWidth={1.4} />
+            </div>
+
+            <div className="timer" aria-label="Tournament countdown">
+              {countdown.map((value, index) => (
+                <div className="timer-unit" key={index}>
+                  <strong>{value}</strong><small>{['KUN', 'SOAT', 'DAQIQA', 'SONIYA'][index]}</small>
+                  {index < 3 && <b>:</b>}
+                </div>
+              ))}
+            </div>
+
+            <div className="prize-row podium">
+              <div className="podium-place second">
+                <strong>100 000 <b>so‘m</b></strong>
+                <div className="podium-base">
+                  <span className="place-badge">2</span>
+                  <div className="podium-leader">
+                    <span>{podiumLeaders[0].avatar}</span>
+                    <div><b>{podiumLeaders[0].name ? `@${podiumLeaders[0].name.toLowerCase().replace(/\s+/g, '_')}` : 'Hali aniqlanmadi'}</b><small>{podiumLeaders[0].name ? `${podiumLeaders[0].score.toLocaleString()} ball` : 'Vaqt tugagach'}</small></div>
+                  </div>
+                </div>
+              </div>
+              <div className="podium-place first">
+                <strong>200 000 <b>so‘m</b></strong>
+                <div className="podium-base">
+                  <span className="place-badge">1</span>
+                  <div className="podium-leader">
+                    <span>{podiumLeaders[1].avatar}</span>
+                    <div><b>{podiumLeaders[1].name ? `@${podiumLeaders[1].name.toLowerCase().replace(/\s+/g, '_')}` : 'Hali aniqlanmadi'}</b><small>{podiumLeaders[1].name ? `${podiumLeaders[1].score.toLocaleString()} ball` : 'Vaqt tugagach'}</small></div>
+                  </div>
+                </div>
+              </div>
+              <div className="podium-place third">
+                <strong>Telegram <b>Premium</b></strong>
+                <div className="podium-base">
+                  <span className="place-badge">3</span>
+                  <div className="podium-leader">
+                    <span>{podiumLeaders[2].avatar}</span>
+                    <div><b>{podiumLeaders[2].name ? `@${podiumLeaders[2].name.toLowerCase().replace(/\s+/g, '_')}` : 'Hali aniqlanmadi'}</b><small>{podiumLeaders[2].name ? `${podiumLeaders[2].score.toLocaleString()} ball` : 'Vaqt tugagach'}</small></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="section-heading">
+            <div><span className="section-kicker">O‘YNA • BALL YIG‘</span><h2>Qaysi o‘yinni tanlaysan?</h2></div>
+            <button className="view-all">Hammasi <span>›</span></button>
+          </section>
+
+          <div className="games-grid">
+            {games.map((game, index) => (
+              <motion.button
+                key={game.slug}
+                className="game-card"
+                initial={{ opacity: 0, y: 18 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.08 * index }}
+                onClick={() => openGame(game)}
+                style={{ '--accent': game.accent } as React.CSSProperties}
+              >
+                <div className="game-art">
+                  <div className="game-orbit orbit-a" />
+                  <div className="game-orbit orbit-b" />
+                  <div className={`game-icon game-icon-${game.icon}`}>
+                    {game.icon === 'knife' && <div className="knife-illustration"><b>🔪</b><i /><i /></div>}
+                    {game.icon === 'bird' && <div className="bird-card-illustration"><span className="card-bird-body" /><span className="card-bird-head" /><span className="card-bird-beak" /><span className="card-bird-eye" /><span className="card-bird-wing" /><span className="card-bird-tail" /></div>}
+                    {game.icon === 'fruit' && <div className="fruit-illustration"><b>🍉</b><i /><i /></div>}
+                  </div>
+                  <span className="live-players"><i /> {game.players}</span>
+                </div>
+                <div className="game-info">
+                  <div><small>{game.eyebrow}</small><h3>{game.title}</h3></div>
+                  <span className="play-button">›</span>
+                </div>
+                <p>{game.description}</p>
+              </motion.button>
+            ))}
+          </div>
+
+          <section className="how-card">
+            <span className="section-kicker">PUL QANDAY YUTILADI?</span>
+            <h2>3 qadam — 1 sovrin</h2>
+            <div className="how-grid">
+              <div><b>1</b><strong>O‘yin o‘yna</strong><small>Qush Uchar, Pichoq Aylana yoki Meva Kesni tanla. O‘yinni to‘liq yakunla.</small></div>
+              <div><b>2</b><strong>Ball yig‘</strong><small>Har meva, qadalgan pichoq yoki o‘tilgan teshik 1 ball. Ball limiti yo‘q.</small></div>
+              <div><b>3</b><strong>Sovrin ol</strong><small>Hafta yakunida 1-o‘rin 200 000 so‘m, 2-o‘rin 100 000 so‘m, 3-o‘rin Telegram Premium oladi.</small></div>
+            </div>
+          </section>
+
+          <ReferralCard stats={referralStats} bonus={referralBonus} copied={copied} share={share} copy={() => void copy()} error={shareError} manualLink={manualCopy ? referralLink : undefined} />
+
+          {apiError && <div className="api-error">{apiError}</div>}
+
+          <section className="leader-card">
+            <div className="leader-head">
+              <div><span className="section-kicker">HAFTALIK REYTING</span><h2>Eng yaxshi o‘yinchilar</h2></div>
+              <button onClick={() => setActiveTab('rank')}>G‘oliblar</button>
+            </div>
+            <div className="leader-list">
+              {displayLeaderboard.length === 0 && <div className="empty-ranking">Hozircha joriy haftada ball yig‘gan o‘yinchi yo‘q.</div>}
+              {displayLeaderboard.slice(0, 4).map((player) => (
+                <div className="leader-row" key={player.rank}>
+                  <span className={`rank rank-${player.rank}`}>{player.rank}</span>
+                  <span className="rank-avatar">{player.avatar}</span>
+                  <strong>{player.name}</strong>
+                  <span className="leader-score"><Zap size={12} fill="currentColor" /> {player.score.toLocaleString()}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+        </motion.section>
+      )}
+
+      {activeTab === 'rank' && (
+        <motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="content tab-page">
+          <div className="page-title"><Trophy /><div><span>HAFTALIK</span><h1>G‘oliblar</h1></div></div>
+          <div className="week-tabs">
+            <button className={selectedWinnerWeek === 'current' ? 'active' : ''} onClick={() => setSelectedWinnerWeek('current')}>Joriy hafta</button>
+            {winnerWeeks.map((week) => (
+              <button key={week.id} className={selectedWinnerWeek === week.id ? 'active' : ''} onClick={() => setSelectedWinnerWeek(week.id)}>{week.weekLabel}</button>
+            ))}
+          </div>
+          {selectedWeek && (
+            <div className="winner-showcase">
+              <div className="winner-showcase-head">
+                <span>{selectedWeek.weekLabel}</span>
+                <h2>{selectedWeek.status === 'current' ? 'Joriy hafta TOP-3' : 'Hafta g‘oliblari'}</h2>
+                <p>{selectedWeek.status === 'current' ? 'Vaqt tugagach TOP-3 g‘oliblar aniqlanadi.' : 'G‘oliblar aniqlandi.'}</p>
+              </div>
+              {selectedWeek.winners.length === 0 && <div className="empty-ranking">Hozircha joriy haftada ball yo‘q.</div>}
+              {selectedWeek.winners.map((winner: any) => (
+                <div className={`winner-row place-${winner.place}`} key={winner.place}>
+                  <span className="winner-place">{winner.place}</span>
+                  <span className="winner-avatar">{winner.avatar}</span>
+                  <div>
+                    <strong>{winner.pending ? 'Hali aniqlanmadi' : `@${winner.name.toLowerCase().replace(/\s+/g, '_')}`}</strong>
+                    <small>{winner.pending ? 'Vaqt tugagach aniqlanadi' : `${winner.score.toLocaleString()} ball`}</small>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </motion.section>
+      )}
+
+      {activeTab === 'friends' && (
+        <motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="content tab-page">
+          <ReferralCard stats={referralStats} bonus={referralBonus} copied={copied} share={share} copy={() => void copy()} error={shareError} manualLink={manualCopy ? referralLink : undefined} />
+        </motion.section>
+      )}
+
+      {activeTab === 'profile' && (
+        <motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="content tab-page profile-page">
+          <div className="profile-hero">
+            <div className="profile-big-avatar">{(apiUser?.firstName || apiUser?.username || 'P').slice(0, 2).toUpperCase()}</div>
+            <h1>{apiUser?.firstName || apiUser?.username || 'O‘yinchi'}</h1>
+            <p>@{apiUser?.username || 'oyinchi'}</p>
+          </div>
+          <div className="profile-stats">
+            <div><strong>{personalScore.toLocaleString()}</strong><small>Ball</small></div>
+            <div><strong>{personalRank}</strong><small>O‘rin</small></div>
+            <div><strong>{referralStats.verified}</strong><small>Tasdiqlangan do‘st</small></div>
+          </div>
+          <button className="profile-play" onClick={() => openGame(games[0])}><Gamepad2 /> O‘ynash va ball yig‘ish</button>
+        </motion.section>
+      )}
+
+      <nav className="bottom-nav">
+        <button className={activeTab === 'home' ? 'active' : ''} onClick={() => setActiveTab('home')}><Home /><span>Bosh sahifa</span></button>
+        <button className={activeTab === 'rank' ? 'active' : ''} onClick={() => setActiveTab('rank')}><Trophy /><span>G‘oliblar</span></button>
+        <button className="nav-play" onClick={() => openGame(games[0])} aria-label="Quick play"><Gamepad2 /></button>
+        <button className={activeTab === 'friends' ? 'active' : ''} onClick={() => setActiveTab('friends')}><Users /><span>Do‘stlar</span></button>
+        <button className={activeTab === 'profile' ? 'active' : ''} onClick={() => setActiveTab('profile')}><UserRound /><span>Profil</span></button>
+      </nav>
+    </main>
+  )
+}
+
+export default App

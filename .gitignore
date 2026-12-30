@@ -1,0 +1,42 @@
+# Dependencies and build output
+node_modules/
+dist/
+dist-ssr/
+build/
+coverage/
+.cache/
+.vite/
+.turbo/
+.vercel/
+.netlify/
+*.tsbuildinfo
+
+# Environment and secrets (keep templates only)
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+*.jks
+
+# Local data and logs
+logs/
+*.log
+*.sqlite
+*.sqlite3
+*.db
+*.sql
+*.dump
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
