@@ -9,6 +9,7 @@ type Adsgram = { init: (options: { blockId: string; debug?: boolean }) => { show
 let adsReady: Promise<Adsgram> | undefined
 
 export const showRewardedAd = () => {
+  restoreLaunchParams()
   if (!adsReady) adsReady = new Promise<Adsgram>((resolve, reject) => {
     const existing = (window as Window & { Adsgram?: Adsgram }).Adsgram
     if (existing) { resolve(existing); return }
@@ -93,18 +94,45 @@ export const playGameTone = (type: 'stick' | 'hit' | 'slice' | 'bomb' | 'flap') 
   oscillator.start(now); oscillator.stop(now + duration)
 }
 
-const telegram = () => (window as Window & { Telegram?: { WebApp?: { initData?: string; initDataUnsafe?: { start_param?: string } } } }).Telegram?.WebApp
+const telegram = () => (window as Window & { Telegram?: { WebApp?: { initData?: string; initDataUnsafe?: { start_param?: string }; platform?: string; version?: string; themeParams?: Record<string, string> } } }).Telegram?.WebApp
+const restoreLaunchParams = () => {
+  const fromUrl = new URLSearchParams(window.location.hash.slice(1))
+  const webApp = telegram()
+  const fields = ['tgWebAppData', 'tgWebAppPlatform', 'tgWebAppVersion', 'tgWebAppThemeParams', 'tgWebAppStartParam', 'tgWebAppBotInline', 'tgWebAppShowSettings']
+  let stored: Record<string, string> = {}
+  try { stored = JSON.parse(sessionStorage.getItem('__telegram__initParams') || '{}') } catch { stored = {} }
+  for (const field of fields) {
+    const value = fromUrl.get(field)
+    if (value) stored[field] = value
+  }
+  if (webApp?.initData) stored.tgWebAppData = webApp.initData
+  if (webApp?.platform) stored.tgWebAppPlatform = webApp.platform
+  if (webApp?.version) stored.tgWebAppVersion = webApp.version
+  if (webApp?.themeParams) stored.tgWebAppThemeParams = JSON.stringify(webApp.themeParams)
+  if (webApp?.initDataUnsafe?.start_param) stored.tgWebAppStartParam = webApp.initDataUnsafe.start_param
+  if (stored.tgWebAppData && stored.tgWebAppPlatform && stored.tgWebAppVersion) {
+    if (!stored.tgWebAppThemeParams) stored.tgWebAppThemeParams = '{}'
+    try { sessionStorage.setItem('__telegram__initParams', JSON.stringify(stored)) } catch { /* The URL remains available to the SDK. */ }
+  }
+}
+
 const getInitData = () => {
   const fromTelegram = telegram()?.initData
   if (fromTelegram) return fromTelegram
-  const fragment = new URLSearchParams(window.location.hash.slice(1)).get('arcadeInitData')
+  const params = new URLSearchParams(window.location.hash.slice(1))
+  const fragment = params.get('arcadeInitData') || params.get('tgWebAppData')
   if (fragment) {
     sessionStorage.setItem('arcade-init-data', fragment)
-    window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    if (params.has('arcadeInitData')) {
+      params.delete('arcadeInitData')
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${params.size ? `#${params.toString()}` : ''}`)
+    }
     return fragment
   }
   return sessionStorage.getItem('arcade-init-data') || ''
 }
+
+restoreLaunchParams()
 
 let telegramReady: Promise<void> | undefined
 const waitForTelegram = () => {

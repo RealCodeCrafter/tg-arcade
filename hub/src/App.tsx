@@ -50,6 +50,9 @@ declare global {
         openTelegramLink: (url: string) => void
         initData: string
         initDataUnsafe?: { start_param?: string }
+        platform?: string
+        version?: string
+        themeParams?: Record<string, string>
       }
     }
   }
@@ -309,7 +312,22 @@ function App() {
   const openGame = (game: Game) => {
     telegramWebApp?.HapticFeedback?.impactOccurred('medium')
     const url = new URL(game.path, window.location.href)
-    if (telegramWebApp?.initData) url.hash = `arcadeInitData=${encodeURIComponent(telegramWebApp.initData)}`
+    const webApp = window.Telegram?.WebApp
+    const current = new URLSearchParams(window.location.hash.slice(1))
+    const params = new URLSearchParams()
+    for (const key of ['tgWebAppData', 'tgWebAppPlatform', 'tgWebAppVersion', 'tgWebAppThemeParams', 'tgWebAppStartParam', 'tgWebAppBotInline', 'tgWebAppShowSettings']) {
+      const value = current.get(key)
+      if (value) params.set(key, value)
+    }
+    if (webApp?.initData) {
+      params.set('arcadeInitData', webApp.initData)
+      params.set('tgWebAppData', webApp.initData)
+      if (webApp.platform) params.set('tgWebAppPlatform', webApp.platform)
+      if (webApp.version) params.set('tgWebAppVersion', webApp.version)
+      if (webApp.themeParams) params.set('tgWebAppThemeParams', JSON.stringify(webApp.themeParams))
+      if (webApp.initDataUnsafe?.start_param) params.set('tgWebAppStartParam', webApp.initDataUnsafe.start_param)
+    }
+    if (params.size) url.hash = params.toString()
     window.location.href = url.toString()
   }
 
