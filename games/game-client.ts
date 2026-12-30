@@ -5,6 +5,7 @@ type Session = { id: string }
 type Result = { accepted: boolean; scoreAdded: number; alreadySaved?: boolean }
 type RewardResult = { rewarded: boolean; pending?: boolean; bonus?: number; totalScore?: number; reason?: string }
 const PRODUCTION_API = 'https://tg-arcade-production.up.railway.app'
+const API_TIMEOUT = 8000
 
 type AdResult = { done?: boolean; error?: boolean; description?: string }
 type AdController = { show: () => Promise<AdResult>; addEventListener?: (event: string, callback: () => void) => void; removeEventListener?: (event: string, callback: () => void) => void }
@@ -12,6 +13,9 @@ type Adsgram = { init: (options: { blockId: string; debug?: boolean }) => AdCont
 let adsReady: Promise<Adsgram> | undefined
 let adBusy = false
 let adController: AdController | undefined
+const reportAd = (event: string) => {
+  if (import.meta.env.DEV || import.meta.env.VITE_ADSGRAM_DEBUG === 'true') console.info('[AdsGram]', event)
+}
 
 class AdError extends Error {}
 
@@ -26,9 +30,9 @@ export const showRewardedAd = () => {
     script.onload = () => {
       const sdk = (window as Window & { Adsgram?: Adsgram }).Adsgram
       if (sdk) resolve(sdk)
-      else { adsReady = undefined; reject(new Error('Reklama hozir mavjud emas.')) }
+      else { adsReady = undefined; reject(new AdError('Reklama SDK yuklanmadi.')) }
     }
-    script.onerror = () => { adsReady = undefined; script.remove(); reject(new Error('Reklama hozir mavjud emas.')) }
+    script.onerror = () => { adsReady = undefined; script.remove(); reject(new AdError('Reklama SDK yuklanmadi. Internetni tekshiring.')) }
     document.head.appendChild(script)
   })
   return adsReady.then(async (sdk) => {
@@ -56,17 +60,20 @@ export const showRewardedAd = () => {
         if (settled) return
         settled = true
         cleanup()
+        reportAd(done ? 'rewarded' : 'not rewarded')
         resolve(done)
       }
-      const onReward = () => finish(true)
-      const onStart = () => { started = true }
+      const onReward = () => { reportAd('onReward/onComplete'); finish(true) }
+      const onStart = () => { started = true; reportAd('onStart') }
       const onSkip = () => {
         if (settled) return
+        reportAd('onSkip')
         if (skipTimer !== undefined) return
         skipTimer = window.setTimeout(() => finish(false), 350)
       }
       const onError = () => {
         if (settled) return
+        reportAd('onError/onBannerNotFound/onNotSuitable')
         if (started) { onSkip(); return }
         settled = true
         cleanup()
@@ -126,7 +133,8 @@ export const rewardErrorMessage = (error: unknown) => {
   }
   if (error instanceof AdError) return `Reklama xatosi: ${error.message}`
   if (error instanceof Error && error.message.startsWith('Serverga')) return error.message
-  return 'Reklama hozir mavjud emas. Oddiy ballingiz saqlandi.'
+  if (error instanceof Error && error.message === 'Network error') return 'Internet bilan ulanishda xato. Bonus avtomatik qayta saqlanadi.'
+  return 'Bonus hali saqlanmadi. Avtomatik qayta urinilmoqda.'
 }
 
 let audio: AudioContext | undefined
@@ -237,21 +245,27 @@ type PendingScore = { sessionId: string; score: number; durationMs: number; acti
 
 async function request(path: string, body?: object, attempt = 0): Promise<any> {
   if (!getInitData()) await waitForTelegram()
-  const configured = (import.meta.env.VITE_API_URL || (import.meta.env.PROD ? PRODUCTION_API : 'http://localhost:3000')).replace(/\/+$/, '')
+  const explicit = import.meta.env.VITE_API_URL
+  const configured = (explicit && !(import.meta.env.PROD && /localhost|127\.0\.0\.1/i.test(explicit)) ? explicit : (import.meta.env.PROD ? PRODUCTION_API : 'http://localhost:3000')).replace(/\/+$/, '')
   const base = configured.endsWith('/api') ? configured : `${configured}/api`
   let response: Response
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), API_TIMEOUT)
   try {
     response = await fetch(`${base}${path}`, {
     method: body ? 'POST' : 'GET',
     headers: { 'Content-Type': 'application/json', 'x-telegram-init-data': getInitData() },
     ...(body ? { body: JSON.stringify(body) } : {}),
+    signal: controller.signal,
     })
   } catch (error) {
     if (attempt < 2) {
       await new Promise((resolve) => window.setTimeout(resolve, 300 * (attempt + 1)))
       return request(path, body, attempt + 1)
     }
-    throw error
+    throw new Error('Network error')
+  } finally {
+    clearTimeout(timeout)
   }
   if (!response.ok) {
     const error = await response.json().catch(() => null)
@@ -266,7 +280,7 @@ async function request(path: string, body?: object, attempt = 0): Promise<any> {
 
 export function gameClient(slug: GameSlug) {
   let userId: string | null = null
-  type Round = { session?: Session; promise?: Promise<Session>; finished?: Promise<Result | undefined>; startTime: number; actions: number; duration?: number; submitting: boolean }
+  type Round = { session?: Session; promise?: Promise<Session>; finished?: Promise<Result | undefined>; startTime: number; actions: number; duration?: number; submitting: boolean; watched?: boolean; reward?: Promise<RewardResult>; claimed?: RewardResult }
   let round: Round | undefined
   const storageKey = `arcade-pending-scores-${slug}`
   const pending = new Map<string, PendingScore>()
@@ -323,6 +337,25 @@ export function gameClient(slug: GameSlug) {
     current.promise = initialize(current)
     return current.promise
   }
+  const claimReward = async (current: Round, score: number): Promise<RewardResult> => {
+    const session = current.session ?? await current.promise
+    if (!session) return { rewarded: false, pending: true }
+    current.duration ??= Math.max(0, Math.round(performance.now() - current.startTime))
+    const job = { sessionId: session.id, provider: 'adsgram', done: true, score, durationMs: current.duration, actionsCount: current.actions }
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const result = await request('/ads/reward', job) as RewardResult
+        reportAd(result.rewarded ? 'bonus saved' : 'bonus pending')
+        if (result.rewarded) current.claimed = result
+        return result
+      } catch (error) {
+        reportAd(error instanceof RequestError ? `bonus API ${error.status}` : 'bonus network error')
+        if (!transient(error) || attempt === 2) throw error
+        await new Promise((resolve) => window.setTimeout(resolve, 600))
+      }
+    }
+    return { rewarded: false, pending: true }
+  }
   const action = () => { if (round) round.actions += 1 }
   const save = async (score: number) => {
     const current = round
@@ -374,32 +407,38 @@ export function gameClient(slug: GameSlug) {
     if (score <= 0) return { rewarded: false }
     const current = round
     if (!current) return { rewarded: false }
-    if (adBusy) return { rewarded: false, pending: true }
-    adBusy = true
-    void finish(score).catch(() => undefined)
-    let watched = false
-    try { watched = await showRewardedAd() }
-    finally { adBusy = false }
-    if (!watched) return { rewarded: false, reason: 'ad-not-completed' }
-    onWatched?.()
-    const session = current.session ?? await Promise.race([
-      current.promise,
-      new Promise<undefined>((resolve) => window.setTimeout(() => resolve(undefined), 8000)),
-    ])
-    if (!session) return { rewarded: false, pending: true, reason: 'session-pending' }
-    current.duration ??= Math.max(0, Math.round(performance.now() - current.startTime))
-    for (let attempt = 0; attempt < 15; attempt += 1) {
-      let claim: RewardResult
-      try { claim = await request('/ads/reward', { sessionId: session.id, provider: 'adsgram', done: true, score, durationMs: current.duration, actionsCount: current.actions }) as RewardResult }
-      catch (error) {
-        if (!transient(error) || attempt === 14) throw error
-        await new Promise((resolve) => window.setTimeout(resolve, 1000))
-        continue
-      }
-      if (claim.rewarded || !claim.pending) return claim
-      await new Promise((resolve) => window.setTimeout(resolve, 1000))
+    if (current.claimed) return current.claimed
+    if (current.reward) {
+      if (current.watched) onWatched?.()
+      return current.reward
     }
-    return { rewarded: false, pending: true }
+    if (adBusy) return { rewarded: false, pending: true }
+    current.duration ??= Math.max(0, Math.round(performance.now() - current.startTime))
+    const task = (async () => {
+      if (!current.watched) {
+        adBusy = true
+        try { current.watched = await showRewardedAd() }
+        finally { adBusy = false }
+      }
+      if (!current.watched) return { rewarded: false, reason: 'ad-not-completed' }
+      onWatched?.()
+      try { return await claimReward(current, score) }
+      catch (error) {
+        if (transient(error)) {
+          window.setTimeout(() => {
+            if (round === current && current.watched && !current.claimed) void claimReward(current, score).then((result) => {
+              if (result.rewarded) { current.claimed = result; window.dispatchEvent(new CustomEvent('arcade-reward', { detail: result })) }
+            }).catch(() => undefined)
+          }, 5000)
+        }
+        throw error
+      }
+    })()
+    current.reward = task
+    void task.then((result) => {
+      if (!result.rewarded) current.reward = undefined
+    }, () => { current.reward = undefined })
+    return task
   }
   return { start, action, finish, reward }
 }

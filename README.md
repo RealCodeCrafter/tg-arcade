@@ -37,6 +37,7 @@ Telegram Mini App arcade platform with a NestJS/PostgreSQL backend and three Rea
 - Create a separate backend service in Railway from this repository and set its **Root Directory** to `server`.
 - In the backend service Variables, set `DATABASE_URL` to the PostgreSQL service reference `${{Postgres.DATABASE_URL}}` (replace `Postgres` if the database service has another name). Railway supplies the internal URL automatically; do not paste a password into source control.
 - Set `NODE_ENV=production`, `BOT_USERNAME`, `TELEGRAM_MINI_APP`, `PUBLIC_HUB_URL`, `CORS_ORIGINS` (comma-separated HTTPS frontend origins), and `BOT_TOKEN` in the backend service. Do not set `PORT` manually; Railway provides it.
+- The backend also allows HTTPS `tg-arcade-*.vercel.app` preview domains. Set `CORS_ORIGINS` for any custom or differently named frontend domains.
 - The Docker startup applies the Prisma schema before starting NestJS. Generate a public backend domain and check `/api/health`.
 - Keep database credentials private. If a password has been shared in a chat, rotate it in Railway and update the reference or any dependent services.
 - Railway automatically enables Telegram webhooks when `RAILWAY_PUBLIC_DOMAIN` is available. The endpoint is `/api/telegram/webhook`; no polling process should run with the same token. Local polling is disabled by default; set `TELEGRAM_MODE=polling` only if deliberately running a single local instance. Set `PUBLIC_HUB_URL` to the deployed Hub HTTPS URL; without it, the bot opens the configured Mini App through its Telegram deep link.

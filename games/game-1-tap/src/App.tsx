@@ -36,6 +36,17 @@ export default function App() {
     const timer = window.setTimeout(() => setCelebration(false), 3000)
     return () => window.clearTimeout(timer)
   }, [celebration])
+  useEffect(() => {
+    const rewarded = (event: Event) => {
+      const result = (event as CustomEvent<{ totalScore?: number }>).detail
+      if (!result.totalScore) return
+      setRewardedScore(result.totalScore)
+      setBest((value) => Math.max(value, result.totalScore!))
+      setRewardStatus('10x ball qo‘shildi!'); setRewardBusy(false); setCelebration(true)
+    }
+    window.addEventListener('arcade-reward', rewarded)
+    return () => window.removeEventListener('arcade-reward', rewarded)
+  }, [])
   const watchAd = async () => {
     if (rewardBusy) return
     const token = round.current
