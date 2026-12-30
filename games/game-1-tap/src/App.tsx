@@ -3,7 +3,8 @@ import { ArrowLeft, Play, RotateCcw, Volume2 } from 'lucide-react'
 import './App.css'
 import { gameClient, gameErrorMessage, gameResultMessage, hubUrl, playGameTone, prepareRewardedAd, rewardErrorMessage, unlockGameSound } from '../../game-client'
 
-const THROW_INTERVAL_MS = 160
+const THROW_INTERVAL_MS = 180
+const THROW_ANIMATION_MS = 150
 
 export default function App() {
   const [started, setStarted] = useState(false)
@@ -137,7 +138,7 @@ export default function App() {
       throwingRef.current = false
       setThrowing(false)
       scheduleQueued(token)
-    }, 120)
+    }, THROW_ANIMATION_MS)
   }
 
   const throwKnife = () => {
