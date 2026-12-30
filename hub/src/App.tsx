@@ -43,7 +43,22 @@ declare global {
 const apiBase = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/+$/, '')
 const API_URL = apiBase.endsWith('/api') ? apiBase : `${apiBase}/api`
 
+let telegramReady: Promise<void> | undefined
+const waitForTelegram = () => {
+  if (window.Telegram?.WebApp || !document.getElementById('telegram-sdk')) return Promise.resolve()
+  if (telegramReady) return telegramReady
+  telegramReady = new Promise((resolve) => {
+    const sdk = document.getElementById('telegram-sdk')
+    const done = () => { clearTimeout(timer); sdk?.removeEventListener('load', done); sdk?.removeEventListener('error', done); resolve() }
+    const timer = window.setTimeout(done, 1500)
+    sdk?.addEventListener('load', done, { once: true })
+    sdk?.addEventListener('error', done, { once: true })
+  })
+  return telegramReady
+}
+
 const apiFetch = async (path: string, options: RequestInit = {}) => {
+  await waitForTelegram()
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
     headers: {

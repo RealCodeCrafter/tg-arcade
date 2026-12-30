@@ -123,11 +123,11 @@ describe('ArcadeService weekly tournament', () => {
     await expect(service.finishGame({ id: 1 }, { sessionId: 'session', score: 20, durationMs: 15000, actionsCount: 2 }, 'memory')).rejects.toThrow('Score exceeds recorded');
   });
 
-  it('accepts queued knife throws at their real 340 ms interval', async () => {
+  it('accepts queued knife throws at their real 160 ms interval', async () => {
     const { service, prisma } = setup();
     prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'tap', tournamentId: current.id, startedAt: new Date(now.getTime() - 3000) });
     prisma.user.findUnique.mockResolvedValue({ id: 'user' });
-    const result = await service.finishGame({ id: 1 }, { sessionId: 'session', score: 8, durationMs: 2400, actionsCount: 9 }, 'tap');
+    const result = await service.finishGame({ id: 1 }, { sessionId: 'session', score: 8, durationMs: 1200, actionsCount: 9 }, 'tap');
     expect(result).toEqual({ accepted: true, scoreAdded: 8, sessionId: 'session' });
   });
 

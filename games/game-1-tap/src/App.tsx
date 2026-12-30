@@ -3,7 +3,7 @@ import { ArrowLeft, Play, RotateCcw, Volume2 } from 'lucide-react'
 import './App.css'
 import { gameClient, gameErrorMessage, gameResultMessage, hubUrl, playGameTone, unlockGameSound } from '../../game-client'
 
-const THROW_INTERVAL_MS = 340
+const THROW_INTERVAL_MS = 160
 
 export default function App() {
   const [started, setStarted] = useState(false)
@@ -68,30 +68,30 @@ export default function App() {
     setThrowing(true)
     setThrowIndex((value) => value + 1)
     setMessage('PICHОQ OT!')
-    window.setTimeout(() => {
-      if (token !== round.current) return
-      const hit = knivesRef.current.some((angle) => {
+    const hit = knivesRef.current.some((angle) => {
         const physicalAngle = ((angle + rotationRef.current) % 360 + 360) % 360
         const diff = Math.abs(((physicalAngle - 180 + 540) % 360) - 180)
         return diff < 10
-      })
-      if (hit) {
+    })
+    if (hit) {
         running.current = false; queued.current = 0
         setStarted(false); setFinished(true); setMessage('PICHОQ TEKKIZDI!')
         playGameTone('hit')
         setBest((value) => Math.max(value, scoreRef.current))
         finish(scoreRef.current)
-      } else {
+    } else {
         const next = [...knivesRef.current, 180 - rotationRef.current]
         knivesRef.current = next
         scoreRef.current = next.length
         setKnives(next); setScore(scoreRef.current)
         setMessage(next.length % 5 === 0 ? 'ZO‘R!' : 'PICHОQ OT!')
-      }
+    }
+    window.setTimeout(() => {
+      if (token !== round.current) return
       throwingRef.current = false
       setThrowing(false)
       scheduleQueued(token)
-    }, 220)
+    }, 120)
   }
 
   const throwKnife = () => {
@@ -127,8 +127,8 @@ export default function App() {
       <section className="knife-arena" onPointerDown={throwKnife}>
         <div className="knife-grid" />
         {saveError && saveStatus && <div className="game-feedback"><p className="game-save-status error" role="alert">{saveStatus}</p><button className="game-retry" onPointerDown={(event) => event.stopPropagation()} onClick={() => finish(score)}>Ballni qayta saqlash</button></div>}
-        {!started && !finished && <div className="knife-panel"><div className="knife-logo">🔪</div><h1>Pichoq Aylana</h1><p>Har qadalgan pichoq 1 ball. Pichoqlar bir-biriga tegmasin. Ball limiti yo‘q.</p><button onClick={(event) => { event.stopPropagation(); start() }}><Play fill="currentColor" /> O‘YNASH</button></div>}
-        {finished && <div className="knife-panel"><small>{message}</small><h1>{score} ball</h1><p>Yana bir marta urinib ko‘r.</p><button onClick={(event) => { event.stopPropagation(); start() }}><RotateCcw /> QAYTA O‘YNASH</button></div>}
+        {!started && !finished && <div className="knife-panel"><div className="knife-logo">🔪</div><h1>Pichoq Aylana</h1><p>Har qadalgan pichoq 1 ball. Pichoqlar bir-biriga tegmasin. Ball limiti yo‘q.</p><button onPointerDown={unlockGameSound} onClick={(event) => { event.stopPropagation(); start() }}><Play fill="currentColor" /> O‘YNASH</button></div>}
+        {finished && <div className="knife-panel"><small>{message}</small><h1>{score} ball</h1><p>Yana bir marta urinib ko‘r.</p><button onPointerDown={unlockGameSound} onClick={(event) => { event.stopPropagation(); start() }}><RotateCcw /> QAYTA O‘YNASH</button></div>}
         {started && <div className="knife-board">
           <div className="knife-wheel" style={{ transform: `rotate(${rotation}deg)` }}>
             <div className="wheel-rings" />

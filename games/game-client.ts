@@ -28,8 +28,10 @@ let audio: AudioContext | undefined
 
 export const unlockGameSound = () => {
   try {
-    audio ??= new AudioContext()
-    if (audio.state === 'suspended') void audio.resume().catch(() => undefined)
+    const Audio = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!Audio) return
+    audio ??= new Audio()
+    if (audio.state !== 'running' && audio.state !== 'closed') void audio.resume().catch(() => undefined)
   } catch {
     return
   }
@@ -67,6 +69,20 @@ const getInitData = () => {
   return sessionStorage.getItem('arcade-init-data') || ''
 }
 
+let telegramReady: Promise<void> | undefined
+const waitForTelegram = () => {
+  if (telegram() || !document.getElementById('telegram-sdk')) return Promise.resolve()
+  if (telegramReady) return telegramReady
+  telegramReady = new Promise((resolve) => {
+    const sdk = document.getElementById('telegram-sdk')
+    const done = () => { clearTimeout(timer); sdk?.removeEventListener('load', done); sdk?.removeEventListener('error', done); resolve() }
+    const timer = window.setTimeout(done, 1500)
+    sdk?.addEventListener('load', done, { once: true })
+    sdk?.addEventListener('error', done, { once: true })
+  })
+  return telegramReady
+}
+
 export const hubUrl = import.meta.env.VITE_HUB_URL || 'http://localhost:5173'
 
 class RequestError extends Error {
@@ -75,6 +91,7 @@ class RequestError extends Error {
 }
 
 async function request(path: string, body?: object, attempt = 0): Promise<any> {
+  if (!getInitData()) await waitForTelegram()
   const configured = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/+$/, '')
   const base = configured.endsWith('/api') ? configured : `${configured}/api`
   let response: Response

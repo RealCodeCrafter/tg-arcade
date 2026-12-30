@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { PrismaService } from './prisma.service';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-const MIN_POINT_INTERVAL_MS: Record<string, number> = { tap: 300, dodge: 600, memory: 500 };
+const MIN_POINT_INTERVAL_MS: Record<string, number> = { tap: 150, dodge: 600, memory: 500 };
 const MIN_ACTION_INTERVAL_MS = 50;
 const REFERRAL_BONUS = 100;
 
