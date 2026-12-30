@@ -25,7 +25,6 @@ export default function App() {
   const running = useRef(false)
   const round = useRef(0)
   const client = useRef(gameClient('tap'))
-  const [loading, setLoading] = useState(false)
   const [saveStatus, setSaveStatus] = useState('')
   const [saveError, setSaveError] = useState(false)
   const finish = (value: number) => {
@@ -118,13 +117,9 @@ export default function App() {
     oscillator.start(); oscillator.stop(audio.currentTime + .18)
   }
 
-  const start = async () => {
-    if (loading) return
-    setLoading(true); setSaveStatus(''); setSaveError(false)
-    try { await client.current.start() } catch (error) {
-      setSaveStatus((error as Error).message); setSaveError(true); setLoading(false); return
-    }
-    setLoading(false)
+  const start = () => {
+    setSaveStatus(''); setSaveError(false)
+    void client.current.start()?.catch((error: Error) => { setSaveStatus(gameErrorMessage(error)); setSaveError(true) })
     round.current += 1; running.current = true
     if (queueTimer.current !== null) window.clearTimeout(queueTimer.current)
     queueTimer.current = null; queued.current = 0
@@ -142,8 +137,8 @@ export default function App() {
       <section className="knife-arena" onPointerDown={throwKnife}>
         <div className="knife-grid" />
         {saveError && saveStatus && <div className="game-feedback"><p className="game-save-status error" role="alert">{saveStatus}</p><button className="game-retry" onPointerDown={(event) => event.stopPropagation()} onClick={() => finish(score)}>Ballni qayta saqlash</button></div>}
-        {!started && !finished && <div className="knife-panel"><div className="knife-logo">🔪</div><h1>Pichoq Aylana</h1><p>Har qadalgan pichoq 1 ball. Pichoqlar bir-biriga tegmasin. Ball limiti yo‘q.</p><button disabled={loading} onClick={(event) => { event.stopPropagation(); void start() }}><Play fill="currentColor" /> {loading ? 'YUKLANMOQDA…' : 'O‘YNASH'}</button></div>}
-        {finished && <div className="knife-panel"><small>{message}</small><h1>{score} ball</h1><p>Yana bir marta urinib ko‘r.</p><button disabled={loading} onClick={(event) => { event.stopPropagation(); void start() }}><RotateCcw /> QAYTA O‘YNASH</button></div>}
+        {!started && !finished && <div className="knife-panel"><div className="knife-logo">🔪</div><h1>Pichoq Aylana</h1><p>Har qadalgan pichoq 1 ball. Pichoqlar bir-biriga tegmasin. Ball limiti yo‘q.</p><button onClick={(event) => { event.stopPropagation(); start() }}><Play fill="currentColor" /> O‘YNASH</button></div>}
+        {finished && <div className="knife-panel"><small>{message}</small><h1>{score} ball</h1><p>Yana bir marta urinib ko‘r.</p><button onClick={(event) => { event.stopPropagation(); start() }}><RotateCcw /> QAYTA O‘YNASH</button></div>}
         {started && <div className="knife-board">
           <div className="knife-wheel" style={{ transform: `rotate(${rotation}deg)` }}>
             <div className="wheel-rings" />

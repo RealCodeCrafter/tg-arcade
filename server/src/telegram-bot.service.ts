@@ -24,7 +24,8 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
     const publicHubUrl = process.env.PUBLIC_HUB_URL?.trim();
     const publicHubUrlHttps = publicHubUrl && /^https:\/\/.+/i.test(publicHubUrl) ? publicHubUrl : null;
     const hasHttpsHub = publicHubUrlHttps !== null;
-    const botUsername = (await this.bot.telegram.getMe()).username ?? 'talentai_recruit_bot';
+    const botInfo = await this.bot.telegram.getMe();
+    const botUsername = process.env.BOT_USERNAME?.replace(/^@/, '') || botInfo.username || 'OynaPulTopBot';
     const miniAppUrl = `https://t.me/${botUsername}/${process.env.TELEGRAM_MINI_APP || 'app'}`;
 
     this.bot.start((context) =>

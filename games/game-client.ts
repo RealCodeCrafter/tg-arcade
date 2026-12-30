@@ -56,33 +56,46 @@ async function request(path: string, body?: object) {
 
 export function gameClient(slug: GameSlug) {
   let session: Session | null = null
+  let sessionPromise: Promise<Session> | null = null
+  let userId: string | null = null
   let startTime = 0
   let actions = 0
   let submitting = false
   let finishDuration: number | null = null
-  const start = async () => {
-    if (submitting) return
+  let generation = 0
+  const start = () => {
+    const currentGeneration = ++generation
+    submitting = false
     session = null
     actions = 0
     finishDuration = null
-    const startParam = telegram()?.initDataUnsafe?.start_param || new URLSearchParams(getInitData()).get('start_param') || undefined
-    const auth = await request('/auth', { startParam })
-    session = await request(`/games/${slug}/start`, { userId: auth.id })
     startTime = performance.now()
-    return session
+    const startParam = telegram()?.initDataUnsafe?.start_param || new URLSearchParams(getInitData()).get('start_param') || undefined
+    sessionPromise = (async () => {
+      if (!userId) {
+        const auth = await request('/auth', { startParam })
+        userId = auth.id
+      }
+      const current = await request(`/games/${slug}/start`, { userId }) as Session
+      if (generation === currentGeneration) session = current
+      return current
+    })()
+    return sessionPromise
   }
   const action = () => { actions += 1 }
   const finish = async (score: number) => {
-    if (!session || submitting) return
+    if (submitting || (!session && !sessionPromise)) return
     submitting = true
-    const current = session
+    const currentGeneration = generation
     finishDuration ??= Math.max(0, Math.round(performance.now() - startTime))
     try {
+      const current = session ?? await sessionPromise
+      if (!current) return
       return await request(`/games/${slug}/finish`, {
         sessionId: current.id, score, durationMs: finishDuration, actionsCount: actions,
       }) as Result
     } finally {
-      submitting = false
+      if (generation === currentGeneration) submitting = false
     }
   }
   return { start, action, finish }

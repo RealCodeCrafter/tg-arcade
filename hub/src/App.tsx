@@ -40,7 +40,6 @@ declare global {
   }
 }
 
-const telegramWebApp = window.Telegram?.WebApp
 const apiBase = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/+$/, '')
 const API_URL = apiBase.endsWith('/api') ? apiBase : `${apiBase}/api`
 
@@ -49,7 +48,7 @@ const apiFetch = async (path: string, options: RequestInit = {}) => {
     ...options,
     headers: {
       'content-type': 'application/json',
-      'x-telegram-init-data': telegramWebApp?.initData ?? '',
+      'x-telegram-init-data': window.Telegram?.WebApp?.initData ?? '',
       ...options.headers,
     },
   })
@@ -118,6 +117,7 @@ function ReferralCard({ stats, bonus, copied, share, copy, error, manualLink }: 
 }
 
 function App() {
+  const telegramWebApp = window.Telegram?.WebApp
   const [activeTab, setActiveTab] = useState<'home' | 'rank' | 'friends' | 'profile'>('home')
   const [seconds, setSeconds] = useState(0)
   const [copied, setCopied] = useState(false)
@@ -152,34 +152,37 @@ function App() {
   const personalRank = apiPersonalRank > 0 ? apiPersonalRank : '—'
 
   useEffect(() => {
-    telegramWebApp?.ready()
-    telegramWebApp?.expand()
+    const ready = () => { window.Telegram?.WebApp?.ready(); window.Telegram?.WebApp?.expand() }
+    ready()
+    const sdk = document.getElementById('telegram-sdk')
+    sdk?.addEventListener('load', ready)
+    return () => sdk?.removeEventListener('load', ready)
   }, [])
 
   useEffect(() => {
+    let inFlight = false
     const load = async () => {
+      if (inFlight) return
+      inFlight = true
       try {
-        const auth = await apiFetch('/auth', {
-          method: 'POST',
-          body: JSON.stringify({ startParam: telegramWebApp?.initDataUnsafe?.start_param }),
+        const auth = apiFetch('/auth', {
+          method: 'POST', body: JSON.stringify({ startParam: window.Telegram?.WebApp?.initDataUnsafe?.start_param }),
+        }).then((user) => { setReferralCode(user.id); setApiUser(user) })
+        const tour = apiFetch('/tournament').then(setApiTournament)
+        const board = apiFetch('/leaderboard').then(setApiLeaderboard)
+        const referral = auth.then(() => apiFetch('/referral')).then((result) => {
+          setReferralStats({ invited: result.invites?.length ?? 0, verified: result.verifiedInvites ?? 0 })
+          setReferralBonus(result.bonus ?? 100)
+          setReferralLink(result.link)
         })
-        setReferralCode(auth.id)
-        setApiUser(auth)
-        const [tour, board, referral, weeks] = await Promise.all([
-          apiFetch('/tournament'),
-          apiFetch('/leaderboard'),
-          apiFetch('/referral'),
-          apiFetch('/winners'),
-        ])
-        setApiTournament(tour)
-        setApiLeaderboard(board)
-        setReferralStats({ invited: referral.invites?.length ?? 0, verified: referral.verifiedInvites ?? 0 })
-        setReferralBonus(referral.bonus ?? 100)
-        setReferralLink(referral.link)
-        setWinnerWeeks(weeks)
+        const weeks = apiFetch('/winners').then(setWinnerWeeks)
+        const results = await Promise.allSettled([auth, tour, board, referral, weeks])
+        if (results[0].status === 'rejected' || results[1].status === 'rejected') throw new Error('Hub data unavailable')
         setApiError('')
       } catch {
         setApiError('Ma’lumotlar yuklanmadi. Backend va PostgreSQL ishlayotganini tekshiring.')
+      } finally {
+        inFlight = false
       }
     }
     void load()

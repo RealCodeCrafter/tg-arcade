@@ -218,7 +218,7 @@ export class ArcadeService {
     if (body.score > body.actionsCount) throw new BadRequestException('Score exceeds recorded game actions');
     const minPointInterval = MIN_POINT_INTERVAL_MS[session.gameSlug] ?? 600;
     if (body.score > Math.ceil(body.durationMs / minPointInterval) + 2) throw new BadRequestException('Ball tezligi tekshiruvdan o‘tmadi. Qayta urinib ko‘ring.');
-    if (body.durationMs > Date.now() - session.startedAt.getTime() + 1000) {
+    if (body.durationMs > Date.now() - session.startedAt.getTime() + 10_000) {
       throw new BadRequestException('Session duration exceeds elapsed time');
     }
 
@@ -291,7 +291,7 @@ export class ArcadeService {
       code: user.id,
       verifiedInvites: user.verifiedInvites,
       bonus: REFERRAL_BONUS,
-      link: `https://t.me/${process.env.BOT_USERNAME || 'talentai_recruit_bot'}/${process.env.TELEGRAM_MINI_APP || 'app'}?startapp=${user.id}`,
+      link: `https://t.me/${process.env.BOT_USERNAME?.replace(/^@/, '') || 'OynaPulTopBot'}/${process.env.TELEGRAM_MINI_APP || 'app'}?startapp=${user.id}`,
       invites,
     };
   }

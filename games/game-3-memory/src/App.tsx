@@ -28,7 +28,6 @@ export default function App() {
   const [cursor, setCursor] = useState({ x: 200, y: 250 })
   const [sliced, setSliced] = useState<{ x: number; y: number; emoji: string } | null>(null)
   const [endReason, setEndReason] = useState<'bomb' | 'miss'>('bomb')
-  const [loading, setLoading] = useState(false)
   const [saveStatus, setSaveStatus] = useState('')
   const [saveError, setSaveError] = useState(false)
   const client = useRef(gameClient('memory'))
@@ -162,13 +161,9 @@ export default function App() {
     if (fruit) slice(fruit, event.clientX - rect.left, event.clientY - rect.top)
   }
 
-  const start = async () => {
-    if (loading) return
-    setLoading(true); setSaveStatus(''); setSaveError(false)
-    try { await client.current.start() } catch (error) {
-      setSaveStatus((error as Error).message); setSaveError(true); setLoading(false); return
-    }
-    setLoading(false)
+  const start = () => {
+    setSaveStatus(''); setSaveError(false)
+    void client.current.start()?.catch((error: Error) => { setSaveStatus(gameErrorMessage(error)); setSaveError(true) })
     round.current += 1; running.current = true; startedAt.current = performance.now(); nextSpawn.current = startedAt.current
     scoreRef.current = 0; comboRef.current = 0; nextId.current = 0
     pointerActive.current = false; lastPointer.current = null
@@ -181,8 +176,8 @@ export default function App() {
     <section className="fruit-arena">
       <div className="fruit-grid" />
       {saveError && saveStatus && <div className="game-feedback"><p className="game-save-status error" role="alert">{saveStatus}</p><button className="game-retry" onPointerDown={(event) => event.stopPropagation()} onClick={() => finish(score)}>Ballni qayta saqlash</button></div>}
-      {!started && !finished && <div className="fruit-panel"><div className="fruit-logo">🍉</div><h1>Meva Kes</h1><p>Mevaga tegib yoki barmoqni surib kes. Har meva 1 ball. Bomba tegsa yoki meva o‘tkazib yuborilsa, o‘yin tugaydi.</p><button disabled={loading} onClick={(event) => { event.stopPropagation(); void start() }}><Play fill="currentColor" /> {loading ? 'YUKLANMOQDA…' : 'O‘YNASH'}</button></div>}
-      {finished && <div className="fruit-panel"><small>{endReason === 'bomb' ? 'BOMBA TEKKIZDI' : 'MEVA O‘TKAZIB YUBORILDI'}</small><h1>{score} ball</h1><p>{endReason === 'bomb' ? 'Bombadan qoch va mevalarni kes!' : 'Mevalarni o‘tkazib yuborma, yana urinib ko‘r.'}</p><button disabled={loading} onClick={(event) => { event.stopPropagation(); void start() }}><RotateCcw /> QAYTA O‘YNASH</button></div>}
+      {!started && !finished && <div className="fruit-panel"><div className="fruit-logo">🍉</div><h1>Meva Kes</h1><p>Mevaga tegib yoki barmoqni surib kes. Har meva 1 ball. Bomba tegsa yoki meva o‘tkazib yuborilsa, o‘yin tugaydi.</p><button onClick={(event) => { event.stopPropagation(); start() }}><Play fill="currentColor" /> O‘YNASH</button></div>}
+      {finished && <div className="fruit-panel"><small>{endReason === 'bomb' ? 'BOMBA TEKKIZDI' : 'MEVA O‘TKAZIB YUBORILDI'}</small><h1>{score} ball</h1><p>{endReason === 'bomb' ? 'Bombadan qoch va mevalarni kes!' : 'Mevalarni o‘tkazib yuborma, yana urinib ko‘r.'}</p><button onClick={(event) => { event.stopPropagation(); start() }}><RotateCcw /> QAYTA O‘YNASH</button></div>}
       {started && objects.map((fruit) => <button key={fruit.id} data-id={fruit.id} className={`slice-fruit ${fruit.kind}`} onClick={(event) => { event.stopPropagation(); const arena = event.currentTarget.closest<HTMLElement>('.fruit-arena')?.getBoundingClientRect(); if (arena) slice(fruit, event.clientX - arena.left, event.clientY - arena.top) }} style={{ '--x': `${fruit.x}%`, '--drift': `${fruit.drift}%`, '--spin': `${fruit.spin}deg`, animationDuration: `${fruit.duration}ms` } as React.CSSProperties}><span>{fruit.emoji}</span><i /><i /></button>)}
       {started && <div className="knife-cursor" aria-hidden="true" style={{ left: cursor.x, top: cursor.y }}>🔪</div>}
       {started && sliced && <div className="split-fruit" style={{ left: sliced.x, top: sliced.y }}><span>{sliced.emoji}</span><span>{sliced.emoji}</span></div>}

@@ -23,11 +23,13 @@ jest.mock('telegraf', () => ({
 describe('Telegram bot buttons', () => {
   const originalToken = process.env.BOT_TOKEN;
   const originalUrl = process.env.PUBLIC_HUB_URL;
+  const originalUsername = process.env.BOT_USERNAME;
 
   beforeEach(() => {
     jest.clearAllMocks();
     process.env.BOT_TOKEN = 'test-token';
     process.env.PUBLIC_HUB_URL = 'https://example.com';
+    delete process.env.BOT_USERNAME;
   });
 
   afterAll(() => {
@@ -35,6 +37,19 @@ describe('Telegram bot buttons', () => {
     else process.env.BOT_TOKEN = originalToken;
     if (originalUrl === undefined) delete process.env.PUBLIC_HUB_URL;
     else process.env.PUBLIC_HUB_URL = originalUrl;
+    if (originalUsername === undefined) delete process.env.BOT_USERNAME;
+    else process.env.BOT_USERNAME = originalUsername;
+  });
+
+  it('uses the configured new username for bot invite links', async () => {
+    process.env.BOT_USERNAME = '@OynaPulTopBot';
+    const service = new TelegramBotService({ authenticate: jest.fn().mockResolvedValue({ id: 'friend-code' }) } as unknown as ArcadeService);
+    await service.onModuleInit();
+    const invite = mockBot.command.mock.calls.find(([name]) => name === 'invite')?.[1];
+    const context = { from: { id: 1 }, reply: jest.fn().mockResolvedValue(undefined) };
+    await invite(context);
+    const button = context.reply.mock.calls[0][1].reply_markup.inline_keyboard[0][0];
+    expect(new URL(button.url).searchParams.get('url')).toBe('https://t.me/OynaPulTopBot/app?startapp=friend-code');
   });
 
   it('shows one full-width O‘yna Pul Topni ochish button for /start and shortens the menu button', async () => {
