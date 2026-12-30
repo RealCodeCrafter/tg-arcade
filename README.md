@@ -29,3 +29,11 @@ Telegram Mini App arcade platform with a NestJS/PostgreSQL backend and three Rea
 - Games submit their score to the backend when the round ends; the Hub refreshes scores and the tournament automatically.
 - Configure `BOT_USERNAME` and `TELEGRAM_MINI_APP` in `server/.env` for the Telegram referral link. Telegram sharing opens its native contact/chat picker; a public HTTPS Mini App URL is required for real Telegram users. The local browser opens Telegram's share page instead.
 - For deployment, set `VITE_HUB_URL` in each game and `VITE_TAP_URL`, `VITE_DODGE_URL`, `VITE_MEMORY_URL` in the Hub; set `VITE_API_URL` in all four frontends. Defaults are the local development ports. Set the public `PUBLIC_HUB_URL` in the server for Telegram's menu button.
+
+## Railway backend
+
+- Create a separate backend service in Railway from this repository and set its **Root Directory** to `server`.
+- In the backend service Variables, set `DATABASE_URL` to the PostgreSQL service reference `${{Postgres.DATABASE_URL}}` (replace `Postgres` if the database service has another name). Railway supplies the internal URL automatically; do not paste a password into source control.
+- Set `NODE_ENV=production`, `BOT_USERNAME`, `TELEGRAM_MINI_APP`, `PUBLIC_HUB_URL`, `CORS_ORIGINS` (comma-separated HTTPS frontend origins), and `BOT_TOKEN` in the backend service. Do not set `PORT` manually; Railway provides it.
+- The Docker startup applies the Prisma schema before starting NestJS. Generate a public backend domain and check `/api/health`.
+- Keep database credentials private. If a password has been shared in a chat, rotate it in Railway and update the reference or any dependent services.
