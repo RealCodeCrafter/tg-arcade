@@ -4,10 +4,14 @@ type GameSlug = 'tap' | 'dodge' | 'memory'
 type Session = { id: string }
 type Result = { accepted: boolean; scoreAdded: number; alreadySaved?: boolean }
 type RewardResult = { rewarded: boolean; pending?: boolean; bonus?: number; totalScore?: number }
+const PRODUCTION_API = 'https://tg-arcade-production.up.railway.app'
 
-type AdController = { show: () => Promise<{ done?: boolean; error?: boolean }>; addEventListener?: (event: string, callback: () => void) => void; removeEventListener?: (event: string, callback: () => void) => void }
+type AdResult = { done?: boolean; error?: boolean; description?: string }
+type AdController = { show: () => Promise<AdResult>; addEventListener?: (event: string, callback: () => void) => void; removeEventListener?: (event: string, callback: () => void) => void }
 type Adsgram = { init: (options: { blockId: string; debug?: boolean }) => AdController }
 let adsReady: Promise<Adsgram> | undefined
+
+class AdError extends Error {}
 
 export const showRewardedAd = () => {
   restoreLaunchParams()
@@ -29,8 +33,9 @@ export const showRewardedAd = () => {
     const blockId = import.meta.env.VITE_ADSGRAM_BLOCK_ID || '69036'
     const debug = import.meta.env.VITE_ADSGRAM_DEBUG === 'true' || import.meta.env.DEV
     const controller = sdk.init({ blockId, debug })
-    return new Promise<boolean>((resolve) => {
+    return new Promise<boolean>((resolve, reject) => {
       let settled = false
+      const rejectAd = (message: string) => reject(new AdError(message))
       const finish = (done: boolean) => {
         if (settled) return
         settled = true
@@ -49,7 +54,18 @@ export const showRewardedAd = () => {
       controller.addEventListener?.('onError', onSkip)
       controller.addEventListener?.('onBannerNotFound', onSkip)
       try {
-        Promise.resolve(controller.show()).then((result) => finish(Boolean(result?.done && !result.error)), () => finish(false))
+        Promise.resolve(controller.show()).then((result) => finish(Boolean(result?.done && !result.error)), (error: AdResult | Error) => {
+          if (error && 'error' in error && error.error && error.description) {
+            if (settled) return
+            settled = true
+            clearTimeout(timer)
+            controller.removeEventListener?.('onReward', onReward)
+            controller.removeEventListener?.('onSkip', onSkip)
+            controller.removeEventListener?.('onError', onSkip)
+            controller.removeEventListener?.('onBannerNotFound', onSkip)
+            rejectAd(error.description)
+          } else finish(false)
+        })
       } catch { finish(false) }
     })
   })
@@ -80,6 +96,8 @@ export const rewardErrorMessage = (error: unknown) => {
     if (error.status === 400 || error.status === 403) return error.message
     return 'Bonus hozir saqlanmadi. Qayta urinib ko‘ring.'
   }
+  if (error instanceof AdError) return `Reklama xatosi: ${error.message}`
+  if (error instanceof Error && error.message.startsWith('Serverga')) return error.message
   return 'Reklama hozir mavjud emas. Oddiy ballingiz saqlandi.'
 }
 
@@ -191,7 +209,7 @@ type PendingScore = { sessionId: string; score: number; durationMs: number; acti
 
 async function request(path: string, body?: object, attempt = 0): Promise<any> {
   if (!getInitData()) await waitForTelegram()
-  const configured = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/+$/, '')
+  const configured = (import.meta.env.VITE_API_URL || (import.meta.env.PROD ? PRODUCTION_API : 'http://localhost:3000')).replace(/\/+$/, '')
   const base = configured.endsWith('/api') ? configured : `${configured}/api`
   let response: Response
   try {
@@ -336,7 +354,7 @@ export function gameClient(slug: GameSlug) {
       current.promise,
       new Promise<undefined>((resolve) => window.setTimeout(() => resolve(undefined), 8000)),
     ])
-    if (!session) return { rewarded: false }
+    if (!session) throw new Error('Serverga ulanish kechikdi. Qayta urinib ko‘ring.')
     current.duration ??= Math.max(0, Math.round(performance.now() - current.startTime))
     for (let attempt = 0; attempt < 15; attempt += 1) {
       let claim: RewardResult

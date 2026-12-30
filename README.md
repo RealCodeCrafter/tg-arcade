@@ -30,6 +30,7 @@ Telegram Mini App arcade platform with a NestJS/PostgreSQL backend and three Rea
 - Games submit their score to the backend when the round ends; the Hub refreshes scores and the tournament automatically.
 - Configure `BOT_USERNAME` and `TELEGRAM_MINI_APP` in `server/.env` for the Telegram referral link. Telegram sharing opens its native contact/chat picker; a public HTTPS Mini App URL is required for real Telegram users. The local browser opens Telegram's share page instead.
 - For deployment, set `VITE_HUB_URL` in each game and `VITE_TAP_URL`, `VITE_DODGE_URL`, `VITE_MEMORY_URL` in the Hub; set `VITE_API_URL` in all four frontends to the backend domain, with or without a trailing `/api`. Defaults are the local development ports. Set the public `PUBLIC_HUB_URL` in the server for Telegram's menu button.
+- Production builds fall back to `https://tg-arcade-production.up.railway.app` when `VITE_API_URL` is not set; an explicit value overrides it.
 
 ## Railway backend
 
