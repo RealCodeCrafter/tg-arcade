@@ -44,16 +44,16 @@
 .money-hero strong { display:block;color:#ffe498;font-size:22px;line-height:1;letter-spacing:-1px; }
 .money-hero strong b { color:#c9ab61;font-size:12px;letter-spacing:0; }
 .money-hero p { margin:4px 0 0;color:#a9a392;font-size:8px;line-height:1.25; }
-.prize-row.podium { display:grid;grid-template-columns:1fr 1.18fr 1fr;align-items:end;gap:7px;margin-top:0;min-height:165px; }
-.podium-place { position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;padding-top:8px;color:#c7cad4; }
+.prize-row.podium { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.18fr) minmax(0,1fr);align-items:end;gap:7px;margin-top:0;min-height:165px; }
+.podium-place { position:relative;min-width:0;display:flex;flex-direction:column;align-items:center;text-align:center;padding-top:8px;color:#c7cad4; }
 .podium-place small { margin-top:5px;color:#b8bbc4;font-size:9px;font-weight:850;letter-spacing:.7px; }
-.podium-place strong { margin-top:1px;color:#f8f7ff;font-size:16px;line-height:1.15;white-space:nowrap; }
+.podium-place strong { max-width:100%;margin-top:1px;color:#f8f7ff;font-size:16px;line-height:1.15;white-space:nowrap; }
 .podium-place strong b { color:#bfc1c9;font-size:10px; }
-.podium-leader { position:static;width:calc(100% - 10px);min-height:58px;margin-top:0;padding:6px 5px;border-radius:12px;display:flex;align-items:center;gap:5px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.075);box-shadow:inset 0 1px rgba(255,255,255,.06); }
-.podium-leader>span { width:34px;height:34px;flex:none;border-radius:11px;display:grid;place-items:center;color:#eee9dc;background:linear-gradient(145deg,#71684f,#3f392d);font-size:9px;font-weight:900; }
-.podium-leader div { min-width:0;display:flex;flex-direction:column;align-items:flex-start;text-align:left; }
-.podium-leader b { max-width:58px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#f2eedf;font-size:9px; }
-.podium-leader small { margin-top:3px;color:#c4baa2;font-size:8px; }
+.podium-leader { position:static;width:calc(100% - 8px);min-width:0;min-height:64px;margin-top:0;padding:5px 3px;border-radius:12px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.075);box-shadow:inset 0 1px rgba(255,255,255,.06); }
+.podium-leader>span { width:27px;height:27px;flex:none;border-radius:9px;display:grid;place-items:center;color:#eee9dc;background:linear-gradient(145deg,#71684f,#3f392d);font-size:9px;font-weight:900; }
+.podium-leader div { width:100%;min-width:0;display:flex;flex-direction:column;align-items:center;text-align:center; }
+.podium-leader b { width:100%;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#f2eedf;font-size:8px; }
+.podium-leader small { width:100%;margin-top:2px;color:#c4baa2;font-size:7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:0; }
 .podium-base { position:relative;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:8px;padding:10px 0 5px;margin-top:7px;border-radius:13px 13px 7px 7px;border:0;background:linear-gradient(180deg,rgba(255,255,255,.075),rgba(255,255,255,.025));background-image:none;box-shadow:none; }
 .place-badge { display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0;color:#e9edf5;background:none;border:0;border-radius:0;font-size:34px;font-weight:950;line-height:1;letter-spacing:-1px;text-shadow:0 3px 8px rgba(0,0,0,.45);box-shadow:none; }
 .second .podium-base { height:112px;background:linear-gradient(180deg,rgba(190,198,215,.10),rgba(255,255,255,.025)); }
@@ -69,6 +69,16 @@
 .first .place-badge { color:#ffe58a;background:none;border:0;text-shadow:0 3px 10px rgba(255,180,24,.45); }
 .second .place-badge { color:#e1e6ef;background:none;border:0;text-shadow:0 3px 10px rgba(210,216,229,.35); }
 .third .place-badge { color:#e8ad7d;background:none;border:0;text-shadow:0 3px 10px rgba(217,137,78,.35); }
+@media (max-width:420px) {
+  .tournament-card { padding-inline:10px; }
+  .prize-row.podium { gap:5px; }
+  .podium-place strong { font-size:14px; }
+  .podium-place strong b { font-size:9px; }
+  .first strong { font-size:17px; }
+  .first strong b { font-size:10px; }
+  .third>strong { display:flex;flex-direction:column;align-items:center;white-space:normal;line-height:1; }
+  .third>strong b { margin-top:2px; }
+}
 .section-heading { height:48px; display:flex; align-items:end; justify-content:space-between; padding:0 4px 6px; }
 .section-heading h2,.leader-head h2 { margin:3px 0 0; font-size:18px; letter-spacing:-.4px; }
 .section-kicker { color:#9a9daf; font-size:10px; font-weight:850; letter-spacing:1.2px; }

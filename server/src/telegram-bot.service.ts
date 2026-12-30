@@ -33,12 +33,10 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
             'O‘yna Pul Topga xush kelibsiz! O‘yin o‘yna, ball yig‘, sovrin yut.',
             Markup.inlineKeyboard([
               Markup.button.webApp('O‘yna Pul Topni ochish', publicHubUrlHttps ?? ''),
-              Markup.button.callback('Ranking', 'ranking'),
             ]),
           )
         : context.reply(
             'O‘yna Pul Top local ko‘rinishda ishlayapti. Telegram ichida ochish uchun public HTTPS domen kerak.',
-            Markup.inlineKeyboard([Markup.button.callback('Ranking', 'ranking')]),
           ),
     );
     this.bot.help((context) => context.reply('/play — o‘yinlar, /invite — do‘stlarni taklif qilish.'));
@@ -52,8 +50,6 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
           )
         : context.reply('O‘yna Pul Top o‘yinlari local ko‘rinishda: http://localhost:5173'),
     );
-    this.bot.action('ranking', (context) => context.reply('Haftalik reyting O‘yna Pul Top ichida mavjud.'));
-
     this.bot.command('invite', async (context) => {
       const user = await this.arcade.authenticate(context.from);
       const code = user.id;

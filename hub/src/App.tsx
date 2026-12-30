@@ -42,7 +42,8 @@ declare global {
 }
 
 const telegramWebApp = window.Telegram?.WebApp
-const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3000/api'
+const apiBase = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/+$/, '')
+const API_URL = apiBase.endsWith('/api') ? apiBase : `${apiBase}/api`
 
 const apiFetch = async (path: string, options: RequestInit = {}) => {
   const response = await fetch(`${API_URL}${path}`, {

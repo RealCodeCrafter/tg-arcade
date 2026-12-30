@@ -40,7 +40,8 @@ const getInitData = () => {
 export const hubUrl = import.meta.env.VITE_HUB_URL || 'http://localhost:5173'
 
 async function request(path: string, body?: object) {
-  const base = import.meta.env.VITE_API_URL || 'http://localhost:3000/api'
+  const configured = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/+$/, '')
+  const base = configured.endsWith('/api') ? configured : `${configured}/api`
   const response = await fetch(`${base}${path}`, {
     method: body ? 'POST' : 'GET',
     headers: { 'Content-Type': 'application/json', 'x-telegram-init-data': getInitData() },
