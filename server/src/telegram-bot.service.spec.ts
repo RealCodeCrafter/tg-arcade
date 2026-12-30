@@ -74,6 +74,13 @@ describe('Telegram bot buttons', () => {
       reply_markup: { inline_keyboard: [[expect.objectContaining({ text: 'O‘yna Pul Topni ochish', web_app: { url: 'https://example.com' } })]] },
     });
     expect(mockBot.action).not.toHaveBeenCalled();
+    const message = context.reply.mock.calls[0][0];
+    expect(message).toContain('Pichoq Aylana');
+    expect(message).toContain('Meva Kes');
+    expect(message).toContain('200 000 so‘m');
+    expect(message).toContain('100 000 so‘m');
+    expect(message).toContain('Telegram Premium');
+    expect(message).toContain('0 dan boshlanadi');
     expect(mockBot.telegram.callApi).toHaveBeenCalledWith('setChatMenuButton', {
       menu_button: { type: 'web_app', text: 'O‘yna', web_app: { url: 'https://example.com' } },
     });

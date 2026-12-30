@@ -148,6 +148,16 @@ describe('ArcadeService weekly tournament', () => {
     expect(tx.weeklyScore.upsert).not.toHaveBeenCalled();
   });
 
+  it('handles an identical concurrent retry after the transaction lock', async () => {
+    const { service, prisma, tx } = setup();
+    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'memory', tournamentId: current.id, startedAt: new Date(now.getTime() - 2000) });
+    prisma.user.findUnique.mockResolvedValue({ id: 'user' });
+    tx.gameSession.findUnique.mockResolvedValue({ id: 'session', endedAt: now, score: 1, durationMs: 1500, actionsCount: 1, isVerified: true });
+    const result = await service.finishGame({ id: 1 }, { sessionId: 'session', score: 1, durationMs: 1500, actionsCount: 1 }, 'memory');
+    expect(result).toEqual({ accepted: true, scoreAdded: 1, sessionId: 'session', alreadySaved: true });
+    expect(tx.weeklyScore.upsert).not.toHaveBeenCalled();
+  });
+
   it('labels the most recently finished week as 1-hafta', async () => {
     const { service, prisma } = setup();
     Object.assign(prisma, { tournament: { ...prisma.tournament, findMany: jest.fn().mockResolvedValue([

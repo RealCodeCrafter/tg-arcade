@@ -100,6 +100,9 @@ class RequestError extends Error {
   constructor(message: string, status: number) { super(message); this.status = status }
 }
 
+const transient = (error: unknown) => !(error instanceof RequestError) || error.status >= 500 || error.status === 429
+type PendingScore = { sessionId: string; score: number; durationMs: number; actionsCount: number }
+
 async function request(path: string, body?: object, attempt = 0): Promise<any> {
   if (!getInitData()) await waitForTelegram()
   const configured = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/+$/, '')
@@ -133,6 +136,35 @@ export function gameClient(slug: GameSlug) {
   let userId: string | null = null
   type Round = { session?: Session; promise?: Promise<Session>; startTime: number; actions: number; duration?: number; submitting: boolean }
   let round: Round | undefined
+  const storageKey = `arcade-pending-scores-${slug}`
+  const pending = new Map<string, PendingScore>()
+  let retryTimer: number | undefined
+  const loadPending = () => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || '[]') as PendingScore[]
+      for (const job of saved) pending.set(job.sessionId, job)
+    } catch { /* An unavailable browser store must not stop the game. */ }
+  }
+  const persist = () => {
+    try { localStorage.setItem(storageKey, JSON.stringify([...pending.values()])) } catch { /* The in-memory retry remains available. */ }
+  }
+  const retryPending = async () => {
+    for (const job of [...pending.values()]) {
+      try {
+        await request(`/games/${slug}/finish`, job)
+        pending.delete(job.sessionId); persist()
+      } catch (error) {
+        if (!transient(error)) console.warn('Game score could not be synced', error)
+      }
+    }
+  }
+  const startRetries = () => {
+    if (retryTimer !== undefined) return
+    loadPending()
+    retryTimer = window.setInterval(() => void retryPending(), 5000)
+    window.addEventListener('online', () => void retryPending())
+    void retryPending()
+  }
   const initialize = (current: Round) => {
     const startParam = telegram()?.initDataUnsafe?.start_param || new URLSearchParams(getInitData()).get('start_param') || undefined
     return (async () => {
@@ -153,6 +185,7 @@ export function gameClient(slug: GameSlug) {
     })()
   }
   const start = () => {
+    startRetries()
     const current: Round = { startTime: performance.now(), actions: 0, submitting: false }
     round = current
     current.promise = initialize(current)
@@ -170,15 +203,28 @@ export function gameClient(slug: GameSlug) {
       let session = current.session
       if (!session && current.promise) {
         try { session = await current.promise }
-        catch {
-          current.promise = initialize(current)
-          session = await current.promise
+        catch (error) {
+          if (!transient(error)) throw error
+          for (;;) {
+            await new Promise((resolve) => window.setTimeout(resolve, 5000))
+            try { current.promise = initialize(current); session = await current.promise; break }
+            catch (retryError) { if (!transient(retryError)) throw retryError }
+          }
         }
       }
       if (!session) return
-      return await request(`/games/${slug}/finish`, {
-        sessionId: session.id, score, durationMs: current.duration, actionsCount: actions,
-      }) as Result
+      const job = { sessionId: session.id, score, durationMs: current.duration, actionsCount: actions }
+      for (;;) {
+        try {
+          const result = await request(`/games/${slug}/finish`, job) as Result
+          pending.delete(session.id); persist()
+          return result
+        } catch (error) {
+          if (!transient(error)) { pending.delete(session.id); persist(); throw error }
+          pending.set(session.id, job); persist()
+          await new Promise((resolve) => window.setTimeout(resolve, 5000))
+        }
+      }
     } finally {
       current.submitting = false
     }

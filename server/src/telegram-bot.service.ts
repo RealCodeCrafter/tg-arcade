@@ -2,6 +2,25 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { Telegraf, Markup } from 'telegraf';
 import { ArcadeService } from './arcade.service';
 
+const WELCOME_MESSAGE = [
+  '🎮 O‘yna Pul Topga xush kelibsiz!',
+  '',
+  'O‘yin o‘yna, ball yig‘ va har hafta sovrin uchun bellash! 🏆',
+  '',
+  '🔪 Pichoq Aylana — bo‘sh joyga aniq pichoq ot!',
+  '🍉 Meva Kes — mevalarni kes, bombaga tegma!',
+  '',
+  '💰 Haftalik sovrinlar:',
+  '🥇 1-o‘rin — 200 000 so‘m',
+  '🥈 2-o‘rin — 100 000 so‘m',
+  '🥉 3-o‘rin — 1 oylik Telegram Premium',
+  '',
+  '⭐ Har muvaffaqiyatli harakat — 1 ball. Hafta yakunida eng ko‘p ball yig‘gan 3 o‘yinchi sovrin oladi!',
+  '🔄 Har hafta yangi turnir: barcha ballar 0 dan boshlanadi. Har hafta yana yutish imkoniyati bor!',
+  '',
+  '👇 Hoziroq o‘ynashni boshlang!',
+].join('\n');
+
 @Injectable()
 export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(TelegramBotService.name);
@@ -32,7 +51,7 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
       if (context.startPayload) await this.arcade.authenticate(context.from, context.startPayload);
       return hasHttpsHub
         ? context.reply(
-            'O‘yna Pul Topga xush kelibsiz! O‘yin o‘yna, ball yig‘, sovrin yut.',
+            WELCOME_MESSAGE,
             Markup.inlineKeyboard([
               [Markup.button.webApp('O‘yna Pul Topni ochish', publicHubUrlHttps ?? '')],
             ]),

@@ -229,10 +229,14 @@ export class ArcadeService {
       throw new BadRequestException('Turnir tugadi. Yangi haftada o‘yinni qayta boshlang.');
     }
     const scoreAdded = verified ? body.score : 0;
-    await this.prisma.$transaction(async (tx) => {
+    const alreadySaved = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${user.id}:${session.gameSlug}`}))`;
       const currentSession = await tx.gameSession.findUnique({ where: { id: session.id } });
-      if (!currentSession || currentSession.endedAt) throw new BadRequestException('Invalid or completed game session');
+      if (!currentSession) throw new BadRequestException('Invalid or completed game session');
+      if (currentSession.endedAt) {
+        if (currentSession.score === scoreAdded && currentSession.durationMs === body.durationMs && currentSession.actionsCount === body.actionsCount) return true;
+        throw new BadRequestException('Invalid or completed game session');
+      }
       await tx.gameSession.update({
         where: { id: session.id },
         data: {
@@ -253,7 +257,9 @@ export class ArcadeService {
         create: { tournamentId: tournament.id, userId: user.id, score: scoreAdded },
         update: { score: { increment: scoreAdded } },
       });
+      return false;
     });
+    if (alreadySaved) return { accepted: verified, scoreAdded, sessionId: session.id, alreadySaved: true };
 
     if (verified && scoreAdded > 0 && user.invitedById) {
       await this.prisma.$transaction(async (tx) => {
