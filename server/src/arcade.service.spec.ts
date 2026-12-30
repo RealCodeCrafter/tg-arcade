@@ -86,7 +86,7 @@ describe('ArcadeService weekly tournament', () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'referrer', verifiedInvites: 2 });
     Object.assign(prisma, { user: { ...prisma.user, findMany: jest.fn().mockResolvedValue([]) } });
     const referral = await service.referral({ id: 1 });
-    expect(referral.link).toBe('https://t.me/OynaPulTopBot/app?startapp=referrer');
+    expect(referral.link).toBe('https://t.me/OynaPulTopBot?start=referrer');
     expect(referral.bonus).toBe(100);
   });
 

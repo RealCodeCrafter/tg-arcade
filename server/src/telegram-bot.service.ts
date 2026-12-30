@@ -26,10 +26,11 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
     const hasHttpsHub = publicHubUrlHttps !== null;
     const botInfo = await this.bot.telegram.getMe();
     const botUsername = process.env.BOT_USERNAME?.replace(/^@/, '') || botInfo.username || 'OynaPulTopBot';
-    const miniAppUrl = `https://t.me/${botUsername}/${process.env.TELEGRAM_MINI_APP || 'app'}`;
+    const botUrl = `https://t.me/${botUsername}`;
 
-    this.bot.start((context) =>
-      hasHttpsHub
+    this.bot.start(async (context) => {
+      if (context.startPayload) await this.arcade.authenticate(context.from, context.startPayload);
+      return hasHttpsHub
         ? context.reply(
             'O‘yna Pul Topga xush kelibsiz! O‘yin o‘yna, ball yig‘, sovrin yut.',
             Markup.inlineKeyboard([
@@ -38,8 +39,8 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
           )
         : context.reply(
             'O‘yna Pul Top local ko‘rinishda ishlayapti. Telegram ichida ochish uchun public HTTPS domen kerak.',
-          ),
-    );
+          );
+    });
     this.bot.help((context) => context.reply('/play — o‘yinlar, /invite — do‘stlarni taklif qilish.'));
     this.bot.command('play', (context) =>
       hasHttpsHub
@@ -57,7 +58,7 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
       return context.reply(
         'Do‘stingni O‘yna Pul Topga taklif qil:',
         Markup.inlineKeyboard([
-          Markup.button.url('Do‘stga yuborish', `https://t.me/share/url?url=${encodeURIComponent(`${miniAppUrl}?startapp=${code}`)}&text=${encodeURIComponent('O‘yna Pul Topga qo‘shil — o‘yin o‘yna, ball yig‘, sovrin yut!')}`),
+          Markup.button.url('Do‘stga yuborish', `https://t.me/share/url?url=${encodeURIComponent(`${botUrl}?start=${code}`)}`),
         ]),
       );
     });

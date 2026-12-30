@@ -49,7 +49,19 @@ describe('Telegram bot buttons', () => {
     const context = { from: { id: 1 }, reply: jest.fn().mockResolvedValue(undefined) };
     await invite(context);
     const button = context.reply.mock.calls[0][1].reply_markup.inline_keyboard[0][0];
-    expect(new URL(button.url).searchParams.get('url')).toBe('https://t.me/OynaPulTopBot/app?startapp=friend-code');
+    const shared = new URL(button.url);
+    expect(shared.searchParams.get('url')).toBe('https://t.me/OynaPulTopBot?start=friend-code');
+    expect(shared.searchParams.has('text')).toBe(false);
+  });
+
+  it('registers a friend from the bot deep link before opening the app', async () => {
+    const authenticate = jest.fn().mockResolvedValue({ id: 'friend' });
+    const service = new TelegramBotService({ authenticate } as unknown as ArcadeService);
+    await service.onModuleInit();
+    const start = mockBot.start.mock.calls[0][0];
+    const context = { from: { id: 2 }, startPayload: 'friend-code', reply: jest.fn().mockResolvedValue(undefined) };
+    await start(context);
+    expect(authenticate).toHaveBeenCalledWith(context.from, 'friend-code');
   });
 
   it('shows one full-width O‘yna Pul Topni ochish button for /start and shortens the menu button', async () => {

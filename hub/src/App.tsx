@@ -235,7 +235,7 @@ function App() {
       setShareError('Havola tayyor emas. Qayta urinib ko‘ring.')
       return
     }
-    const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(referralLink)}&text=${encodeURIComponent('O‘yna Pul Topga qo‘shil — o‘yin o‘yna, ball yig‘, sovrin yut!')}`
+    const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(referralLink)}`
     try {
       if (telegramWebApp?.openTelegramLink) telegramWebApp.openTelegramLink(shareUrl)
       else if (telegramWebApp?.openLink) telegramWebApp.openLink(shareUrl)

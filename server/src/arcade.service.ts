@@ -291,7 +291,7 @@ export class ArcadeService {
       code: user.id,
       verifiedInvites: user.verifiedInvites,
       bonus: REFERRAL_BONUS,
-      link: `https://t.me/${process.env.BOT_USERNAME?.replace(/^@/, '') || 'OynaPulTopBot'}/${process.env.TELEGRAM_MINI_APP || 'app'}?startapp=${user.id}`,
+      link: `https://t.me/${process.env.BOT_USERNAME?.replace(/^@/, '') || 'OynaPulTopBot'}?start=${user.id}`,
       invites,
     };
   }
