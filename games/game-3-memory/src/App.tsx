@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Play, RotateCcw, Volume2 } from 'lucide-react'
 import './App.css'
-import { fruitBombChance, fruitSpawnInterval, gameClient, gameErrorMessage, gameResultMessage, hubUrl } from '../../game-client'
+import { fruitBombChance, fruitSpawnInterval, gameClient, gameErrorMessage, gameResultMessage, hubUrl, playGameTone, unlockGameSound } from '../../game-client'
 
 type Fruit = { id: number; x: number; drift: number; spin: number; duration: number; expiresAt: number; kind: 'apple' | 'orange' | 'watermelon' | 'bomb'; emoji: string }
 
@@ -48,10 +48,12 @@ export default function App() {
   }
 
   const finish = (value: number) => {
+    const token = round.current
     setSaveStatus('Ball saqlanmoqda…'); setSaveError(false)
     void client.current.finish(value).then((result) => {
+      if (token !== round.current) return
       setSaveStatus(gameResultMessage(result, value))
-    }).catch((error: Error) => { setSaveStatus(gameErrorMessage(error)); setSaveError(true) })
+    }).catch((error: Error) => { if (token !== round.current) return; setSaveStatus(gameErrorMessage(error)); setSaveError(true) })
   }
 
   const endGame = (reason: 'bomb' | 'miss') => {
@@ -103,25 +105,12 @@ export default function App() {
     return () => window.clearInterval(timer)
   }, [started])
 
-  const playSound = (type: 'slice' | 'bomb') => {
-    const audio = new AudioContext()
-    const oscillator = audio.createOscillator()
-    const gain = audio.createGain()
-    oscillator.type = type === 'bomb' ? 'sawtooth' : 'sine'
-    oscillator.frequency.setValueAtTime(type === 'bomb' ? 130 : 720, audio.currentTime)
-    oscillator.frequency.exponentialRampToValueAtTime(type === 'bomb' ? 45 : 280, audio.currentTime + .16)
-    gain.gain.setValueAtTime(.16, audio.currentTime)
-    gain.gain.exponentialRampToValueAtTime(.001, audio.currentTime + .18)
-    oscillator.connect(gain).connect(audio.destination)
-    oscillator.start(); oscillator.stop(audio.currentTime + .19)
-  }
-
   const slice = (fruit: Fruit, x: number, y: number) => {
     if (!running.current || !liveObjects.current.some((item) => item.id === fruit.id)) return
     client.current.action()
     setLiveObjects(liveObjects.current.filter((item) => item.id !== fruit.id))
     if (fruit.kind === 'bomb') {
-      playSound('bomb')
+      playGameTone('bomb')
       endGame('bomb')
       return
     }
@@ -130,7 +119,7 @@ export default function App() {
     comboRef.current += 1
     scoreRef.current += 1
     setCombo(comboRef.current); setScore(scoreRef.current)
-    playSound('slice')
+    playGameTone('slice')
   }
 
   const pointerSlice = (event: React.PointerEvent<HTMLElement>) => {
@@ -162,9 +151,10 @@ export default function App() {
   }
 
   const start = () => {
+    unlockGameSound()
     setSaveStatus(''); setSaveError(false)
-    void client.current.start()?.catch((error: Error) => { setSaveStatus(gameErrorMessage(error)); setSaveError(true) })
     round.current += 1; running.current = true; startedAt.current = performance.now(); nextSpawn.current = startedAt.current
+    void client.current.start()?.catch(() => undefined)
     scoreRef.current = 0; comboRef.current = 0; nextId.current = 0
     pointerActive.current = false; lastPointer.current = null
     setLiveObjects([]); setScore(0); setCombo(0); setSliced(null); setFinished(false); setStarted(true)

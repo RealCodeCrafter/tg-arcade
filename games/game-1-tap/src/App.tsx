@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Play, RotateCcw, Volume2 } from 'lucide-react'
 import './App.css'
-import { gameClient, gameErrorMessage, gameResultMessage, hubUrl } from '../../game-client'
+import { gameClient, gameErrorMessage, gameResultMessage, hubUrl, playGameTone, unlockGameSound } from '../../game-client'
 
 const THROW_INTERVAL_MS = 340
 
@@ -28,10 +28,12 @@ export default function App() {
   const [saveStatus, setSaveStatus] = useState('')
   const [saveError, setSaveError] = useState(false)
   const finish = (value: number) => {
+    const token = round.current
     setSaveStatus('Ball saqlanmoqda…'); setSaveError(false)
     void client.current.finish(value).then((result) => {
+      if (token !== round.current) return
       setSaveStatus(gameResultMessage(result, value))
-    }).catch((error: Error) => { setSaveStatus(gameErrorMessage(error)); setSaveError(true) })
+    }).catch((error: Error) => { if (token !== round.current) return; setSaveStatus(gameErrorMessage(error)); setSaveError(true) })
   }
 
   useEffect(() => {
@@ -62,6 +64,7 @@ export default function App() {
     throwingRef.current = true
     nextThrowAt.current = performance.now() + THROW_INTERVAL_MS
     client.current.action()
+    playGameTone('stick')
     setThrowing(true)
     setThrowIndex((value) => value + 1)
     setMessage('PICHОQ OT!')
@@ -75,7 +78,7 @@ export default function App() {
       if (hit) {
         running.current = false; queued.current = 0
         setStarted(false); setFinished(true); setMessage('PICHОQ TEKKIZDI!')
-        playSound('hit')
+        playGameTone('hit')
         setBest((value) => Math.max(value, scoreRef.current))
         finish(scoreRef.current)
       } else {
@@ -83,7 +86,6 @@ export default function App() {
         knivesRef.current = next
         scoreRef.current = next.length
         setKnives(next); setScore(scoreRef.current)
-        playSound('stick')
         setMessage(next.length % 5 === 0 ? 'ZO‘R!' : 'PICHОQ OT!')
       }
       throwingRef.current = false
@@ -104,23 +106,11 @@ export default function App() {
     launchKnife()
   }
 
-  const playSound = (type: 'stick' | 'hit') => {
-    const audio = new AudioContext()
-    const oscillator = audio.createOscillator()
-    const gain = audio.createGain()
-    oscillator.type = type === 'hit' ? 'sawtooth' : 'square'
-    oscillator.frequency.setValueAtTime(type === 'hit' ? 90 : 420, audio.currentTime)
-    oscillator.frequency.exponentialRampToValueAtTime(type === 'hit' ? 45 : 180, audio.currentTime + .16)
-    gain.gain.setValueAtTime(.18, audio.currentTime)
-    gain.gain.exponentialRampToValueAtTime(.001, audio.currentTime + .18)
-    oscillator.connect(gain).connect(audio.destination)
-    oscillator.start(); oscillator.stop(audio.currentTime + .18)
-  }
-
   const start = () => {
+    unlockGameSound()
     setSaveStatus(''); setSaveError(false)
-    void client.current.start()?.catch((error: Error) => { setSaveStatus(gameErrorMessage(error)); setSaveError(true) })
     round.current += 1; running.current = true
+    void client.current.start()?.catch(() => undefined)
     if (queueTimer.current !== null) window.clearTimeout(queueTimer.current)
     queueTimer.current = null; queued.current = 0
     knivesRef.current = []

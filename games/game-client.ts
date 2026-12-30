@@ -24,6 +24,36 @@ export const gameErrorMessage = (error: Error) => {
   return 'Ball saqlanmadi. Qayta urinib ko‘ring.'
 }
 
+let audio: AudioContext | undefined
+
+export const unlockGameSound = () => {
+  try {
+    audio ??= new AudioContext()
+    if (audio.state === 'suspended') void audio.resume().catch(() => undefined)
+  } catch {
+    return
+  }
+}
+
+export const playGameTone = (type: 'stick' | 'hit' | 'slice' | 'bomb' | 'flap') => {
+  unlockGameSound()
+  if (!audio) return
+  const frequencies = { stick: [420, 180], hit: [90, 45], slice: [720, 280], bomb: [130, 45], flap: [520, 760] }
+  const [from, to] = frequencies[type]
+  const oscillator = audio.createOscillator()
+  const gain = audio.createGain()
+  const now = audio.currentTime
+  const duration = type === 'flap' ? .1 : .18
+  oscillator.type = type === 'hit' || type === 'bomb' ? 'sawtooth' : type === 'stick' ? 'square' : 'sine'
+  oscillator.frequency.setValueAtTime(from, now)
+  oscillator.frequency.exponentialRampToValueAtTime(to, now + duration)
+  gain.gain.setValueAtTime(type === 'flap' ? .12 : .16, now)
+  gain.gain.exponentialRampToValueAtTime(.001, now + duration)
+  oscillator.connect(gain).connect(audio.destination)
+  oscillator.onended = () => { oscillator.disconnect(); gain.disconnect() }
+  oscillator.start(now); oscillator.stop(now + duration)
+}
+
 const telegram = () => (window as Window & { Telegram?: { WebApp?: { initData?: string; initDataUnsafe?: { start_param?: string } } } }).Telegram?.WebApp
 const getInitData = () => {
   const fromTelegram = telegram()?.initData
@@ -39,63 +69,91 @@ const getInitData = () => {
 
 export const hubUrl = import.meta.env.VITE_HUB_URL || 'http://localhost:5173'
 
-async function request(path: string, body?: object) {
+class RequestError extends Error {
+  status: number
+  constructor(message: string, status: number) { super(message); this.status = status }
+}
+
+async function request(path: string, body?: object, attempt = 0): Promise<any> {
   const configured = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/+$/, '')
   const base = configured.endsWith('/api') ? configured : `${configured}/api`
-  const response = await fetch(`${base}${path}`, {
+  let response: Response
+  try {
+    response = await fetch(`${base}${path}`, {
     method: body ? 'POST' : 'GET',
     headers: { 'Content-Type': 'application/json', 'x-telegram-init-data': getInitData() },
     ...(body ? { body: JSON.stringify(body) } : {}),
-  })
+    })
+  } catch (error) {
+    if (attempt < 2) {
+      await new Promise((resolve) => window.setTimeout(resolve, 300 * (attempt + 1)))
+      return request(path, body, attempt + 1)
+    }
+    throw error
+  }
   if (!response.ok) {
     const error = await response.json().catch(() => null)
-    throw new Error(error?.message || `Server xatosi (${response.status})`)
+    if (attempt < 2 && (response.status >= 500 || response.status === 429)) {
+      await new Promise((resolve) => window.setTimeout(resolve, 300 * (attempt + 1)))
+      return request(path, body, attempt + 1)
+    }
+    throw new RequestError(error?.message || `Server xatosi (${response.status})`, response.status)
   }
   return response.json()
 }
 
 export function gameClient(slug: GameSlug) {
-  let session: Session | null = null
-  let sessionPromise: Promise<Session> | null = null
   let userId: string | null = null
-  let startTime = 0
-  let actions = 0
-  let submitting = false
-  let finishDuration: number | null = null
-  let generation = 0
-  const start = () => {
-    const currentGeneration = ++generation
-    submitting = false
-    session = null
-    actions = 0
-    finishDuration = null
-    startTime = performance.now()
+  type Round = { session?: Session; promise?: Promise<Session>; startTime: number; actions: number; duration?: number; submitting: boolean }
+  let round: Round | undefined
+  const initialize = (current: Round) => {
     const startParam = telegram()?.initDataUnsafe?.start_param || new URLSearchParams(getInitData()).get('start_param') || undefined
-    sessionPromise = (async () => {
+    return (async () => {
       if (!userId) {
         const auth = await request('/auth', { startParam })
         userId = auth.id
       }
-      const current = await request(`/games/${slug}/start`, { userId }) as Session
-      if (generation === currentGeneration) session = current
-      return current
+      try {
+        current.session = await request(`/games/${slug}/start`, { userId }) as Session
+      } catch (error) {
+        if (!(error instanceof RequestError) || error.status !== 403) throw error
+        userId = null
+        const auth = await request('/auth', { startParam })
+        userId = auth.id
+        current.session = await request(`/games/${slug}/start`, { userId }) as Session
+      }
+      return current.session
     })()
-    return sessionPromise
   }
-  const action = () => { actions += 1 }
+  const start = () => {
+    const current: Round = { startTime: performance.now(), actions: 0, submitting: false }
+    round = current
+    current.promise = initialize(current)
+    return current.promise
+  }
+  const action = () => { if (round) round.actions += 1 }
   const finish = async (score: number) => {
-    if (submitting || (!session && !sessionPromise)) return
-    submitting = true
-    const currentGeneration = generation
-    finishDuration ??= Math.max(0, Math.round(performance.now() - startTime))
+    const current = round
+    if (!current || current.submitting || (!current.session && !current.promise)) return
+    if (score === 0) return { accepted: true, scoreAdded: 0 }
+    current.submitting = true
+    current.duration ??= Math.max(0, Math.round(performance.now() - current.startTime))
+    const actions = current.actions
     try {
-      const current = session ?? await sessionPromise
-      if (!current) return
+      let session = current.session
+      if (!session && current.promise) {
+        try { session = await current.promise }
+        catch {
+          current.promise = initialize(current)
+          session = await current.promise
+        }
+      }
+      if (!session) return
       return await request(`/games/${slug}/finish`, {
-        sessionId: current.id, score, durationMs: finishDuration, actionsCount: actions,
+        sessionId: session.id, score, durationMs: current.duration, actionsCount: actions,
       }) as Result
     } finally {
-      if (generation === currentGeneration) submitting = false
+      current.submitting = false
     }
   }
   return { start, action, finish }

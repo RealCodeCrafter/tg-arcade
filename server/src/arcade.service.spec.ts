@@ -131,6 +131,14 @@ describe('ArcadeService weekly tournament', () => {
     expect(result).toEqual({ accepted: true, scoreAdded: 8, sessionId: 'session' });
   });
 
+  it('accepts points earned in a very quick round', async () => {
+    const { service, prisma } = setup();
+    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'memory', tournamentId: current.id, startedAt: new Date(now.getTime() - 1000) });
+    prisma.user.findUnique.mockResolvedValue({ id: 'user' });
+    const result = await service.finishGame({ id: 1 }, { sessionId: 'session', score: 1, durationMs: 250, actionsCount: 1 }, 'memory');
+    expect(result).toEqual({ accepted: true, scoreAdded: 1, sessionId: 'session' });
+  });
+
   it('reports an identical retry as already saved without awarding twice', async () => {
     const { service, prisma, tx } = setup();
     prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'tap', endedAt: now, score: 8, durationMs: 2400, actionsCount: 9, isVerified: true });

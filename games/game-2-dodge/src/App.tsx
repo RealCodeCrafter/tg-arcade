@@ -48,7 +48,7 @@ export default function App() {
 
   const flap=()=>{if(!started)return;client.current.action();velocityRef.current=-3.2;playSound()}
   const playSound=()=>{const audio=new AudioContext();const oscillator=audio.createOscillator();const gain=audio.createGain();oscillator.type='sine';oscillator.frequency.setValueAtTime(520,audio.currentTime);oscillator.frequency.exponentialRampToValueAtTime(760,audio.currentTime+.08);gain.gain.setValueAtTime(.12,audio.currentTime);gain.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.09);oscillator.connect(gain).connect(audio.destination);oscillator.start();oscillator.stop(audio.currentTime+.1)}
-  const start=()=>{setSaveStatus('');setSaveError(false);void client.current.start()?.catch((error:Error)=>{setSaveStatus(gameErrorMessage(error));setSaveError(true)});ended.current=false;setBirdY(45);velocityRef.current=0;pipesRef.current=[{x:75,gap:42},{x:111,gap:48},{x:147,gap:38}];setPipes(pipesRef.current);setScore(0);scoreRef.current=0;setFinished(false);setStarted(true)}
+  const start=()=>{setSaveStatus('');setSaveError(false);void client.current.start()?.catch(()=>undefined);ended.current=false;setBirdY(45);velocityRef.current=0;pipesRef.current=[{x:75,gap:42},{x:111,gap:48},{x:147,gap:38}];setPipes(pipesRef.current);setScore(0);scoreRef.current=0;setFinished(false);setStarted(true)}
 
   return <main className="bird-app" onPointerDown={flap}>
     <header><button onClick={()=>{window.location.href=hubUrl}}><ArrowLeft/></button><div><small>TESHIKDAN O‘TKAZISH</small><strong>QUSH UCHAR</strong></div><button><Volume2/></button></header>

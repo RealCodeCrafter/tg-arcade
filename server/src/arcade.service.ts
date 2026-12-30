@@ -212,7 +212,7 @@ export class ArcadeService {
       throw new BadRequestException('Score is outside permitted limits');
     }
     if (!Number.isSafeInteger(body.durationMs) || !Number.isSafeInteger(body.actionsCount) || body.actionsCount < 0
-      || body.durationMs < 500 || body.actionsCount > Math.ceil(body.durationMs / MIN_ACTION_INTERVAL_MS) + 10) {
+      || body.durationMs < 0 || body.actionsCount > Math.ceil(body.durationMs / MIN_ACTION_INTERVAL_MS) + 10) {
       throw new BadRequestException('Session telemetry is invalid');
     }
     if (body.score > body.actionsCount) throw new BadRequestException('Score exceeds recorded game actions');
@@ -222,7 +222,7 @@ export class ArcadeService {
       throw new BadRequestException('Session duration exceeds elapsed time');
     }
 
-    const verified = body.actionsCount >= 1 && body.durationMs >= 1000;
+    const verified = body.actionsCount >= 1 && (body.score > 0 || body.durationMs >= 1000);
     const tournament = await this.ensureCurrentTournament();
     if (session.tournamentId && session.tournamentId !== tournament.id
       || !session.tournamentId && session.startedAt < tournament.startsAt) {
