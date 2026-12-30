@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Check, CircleDollarSign, Copy, Gamepad2, Home, Share2, Trophy, UserRound, Users, Zap,
+  Check, CircleDollarSign, Copy, Gamepad2, Home, Share2, Trophy, UserRound, Users, X, Zap,
 } from 'lucide-react'
 import './App.css'
 
@@ -161,6 +161,22 @@ function ReferralCard({ stats, bonus, copied, share, copy, error, manualLink }: 
   )
 }
 
+function GameCard({ game, onClick }: { game: Game; onClick: () => void }) {
+  return <button className="game-card" onClick={onClick} style={{ '--accent': game.accent } as React.CSSProperties}>
+    <div className="game-art">
+      <div className="game-orbit orbit-a" />
+      <div className="game-orbit orbit-b" />
+      <div className={`game-icon game-icon-${game.icon}`}>
+        {game.icon === 'knife' && <div className="knife-illustration"><b>🔪</b><i /><i /></div>}
+        {game.icon === 'fruit' && <div className="fruit-illustration"><b>🍉</b><i /><i /></div>}
+      </div>
+      <span className="live-players"><i /> {game.players}</span>
+    </div>
+    <div className="game-info"><div><small>{game.eyebrow}</small><h3>{game.title}</h3></div><span className="play-button">›</span></div>
+    <p>{game.description}</p>
+  </button>
+}
+
 function App() {
   const telegramWebApp = window.Telegram?.WebApp
   const [activeTab, setActiveTab] = useState<'home' | 'rank' | 'friends' | 'profile'>('home')
@@ -180,6 +196,8 @@ function App() {
   const [referralBonus, setReferralBonus] = useState(1000)
   const [apiError, setApiError] = useState('')
   const [restartNotice, setRestartNotice] = useState(false)
+  const [gamePicker, setGamePicker] = useState(false)
+  const pickerClose = useRef<HTMLButtonElement>(null)
   const tournamentId = useRef('')
   const displayLeaderboard = apiLeaderboard.length
     ? apiLeaderboard.map((player, index) => ({
@@ -197,6 +215,18 @@ function App() {
     ? apiLeaderboard.findIndex((player) => player.id === apiUser.id) + 1
     : -1)
   const personalRank = apiPersonalRank > 0 ? apiPersonalRank : '—'
+
+  useEffect(() => {
+    if (!gamePicker) return
+    const previous = document.activeElement
+    pickerClose.current?.focus()
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setGamePicker(false) }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus()
+    }
+  }, [gamePicker])
 
   useEffect(() => {
     const ready = () => { window.Telegram?.WebApp?.ready(); window.Telegram?.WebApp?.expand() }
@@ -397,6 +427,17 @@ function App() {
       </header>
       {restartNotice && <div className="restart-notice" role="status">Yangi hafta boshlandi! Barcha haftalik ballar 0 dan.</div>}
 
+      {gamePicker && <div className="game-picker-overlay" onClick={() => setGamePicker(false)}>
+        <section className="game-picker" role="dialog" aria-modal="true" aria-labelledby="game-picker-title" onClick={(event) => event.stopPropagation()}>
+          <button ref={pickerClose} className="game-picker-close" aria-label="O‘yin tanlashni yopish" onClick={() => setGamePicker(false)}><X size={20} /></button>
+          <span className="game-picker-mark"><Gamepad2 size={27} /></span>
+          <span className="game-picker-kicker">O‘YNA • BALL YIG‘</span>
+          <h2 id="game-picker-title">Qaysi o‘yinni tanlaysan?</h2>
+          <p>O‘yinlardan birini tanla va ball yig‘ishni boshlа.</p>
+          <div className="games-grid">{games.map((game) => <GameCard key={game.slug} game={game} onClick={() => openGame(game)} />)}</div>
+        </section>
+      </div>}
+
       {showRolloverNotice && (
         <div className="rollover-overlay">
           <div className="rollover-modal" role="dialog" aria-modal="true" aria-labelledby="rollover-title">
@@ -477,29 +518,7 @@ function App() {
           </section>
 
           <div className="games-grid">
-            {games.map((game) => (
-              <button
-                key={game.slug}
-                className="game-card"
-                onClick={() => openGame(game)}
-                style={{ '--accent': game.accent } as React.CSSProperties}
-              >
-                <div className="game-art">
-                  <div className="game-orbit orbit-a" />
-                  <div className="game-orbit orbit-b" />
-                  <div className={`game-icon game-icon-${game.icon}`}>
-                    {game.icon === 'knife' && <div className="knife-illustration"><b>🔪</b><i /><i /></div>}
-                    {game.icon === 'fruit' && <div className="fruit-illustration"><b>🍉</b><i /><i /></div>}
-                  </div>
-                  <span className="live-players"><i /> {game.players}</span>
-                </div>
-                <div className="game-info">
-                  <div><small>{game.eyebrow}</small><h3>{game.title}</h3></div>
-                  <span className="play-button">›</span>
-                </div>
-                <p>{game.description}</p>
-              </button>
-            ))}
+            {games.map((game) => <GameCard key={game.slug} game={game} onClick={() => openGame(game)} />)}
           </div>
 
           <section className="how-card">
@@ -593,7 +612,7 @@ function App() {
       <nav className="bottom-nav">
         <button className={activeTab === 'home' ? 'active' : ''} onClick={() => setActiveTab('home')}><Home /><span>Bosh sahifa</span></button>
         <button className={activeTab === 'rank' ? 'active' : ''} onClick={() => setActiveTab('rank')}><Trophy /><span>G‘oliblar</span></button>
-        <button className="nav-play" onClick={() => openGame(games[0])} aria-label="Quick play"><Gamepad2 /></button>
+        <button className="nav-play" onClick={() => setGamePicker(true)} aria-label="O‘yin tanlash" aria-haspopup="dialog" aria-expanded={gamePicker}><Gamepad2 /></button>
         <button className={activeTab === 'friends' ? 'active' : ''} onClick={() => setActiveTab('friends')}><Users /><span>Do‘stlar</span></button>
         <button className={activeTab === 'profile' ? 'active' : ''} onClick={() => setActiveTab('profile')}><UserRound /><span>Profil</span></button>
       </nav>
