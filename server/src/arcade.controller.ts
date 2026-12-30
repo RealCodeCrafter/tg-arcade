@@ -56,7 +56,7 @@ export class ArcadeController {
   }
 
   @Post('ads/reward')
-  reward(@Req() req: any, @Body() body: { sessionId: string; provider?: string; done?: boolean }) {
+  reward(@Req() req: any, @Body() body: { sessionId: string; provider?: string; done?: boolean; score?: number; durationMs?: number; actionsCount?: number }) {
     return this.arcade.rewardAd(req.telegramUser, body);
   }
 

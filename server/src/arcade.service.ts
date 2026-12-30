@@ -378,14 +378,19 @@ export class ArcadeService {
     };
   }
 
-  async rewardAd(telegramUser: any, body: { sessionId: string; provider?: string; done?: boolean }) {
+  async rewardAd(telegramUser: any, body: { sessionId: string; provider?: string; done?: boolean; score?: number; durationMs?: number; actionsCount?: number }) {
     if (!body.sessionId) throw new BadRequestException('sessionId is required');
     if (body.provider !== 'adsgram' || body.done !== true) throw new BadRequestException('Reklama to‘liq ko‘rilmagan.');
     const telegramId = String(telegramUser?.id ?? '');
     const user = await this.prisma.user.findUnique({ where: { telegramId } });
     if (!user) throw new ForbiddenException('User is not registered');
-    const session = await this.prisma.gameSession.findUnique({ where: { id: body.sessionId } });
+    let session = await this.prisma.gameSession.findUnique({ where: { id: body.sessionId } });
     if (!session || session.userId !== user.id) throw new ForbiddenException('Session belongs to another user');
+    if (!session.endedAt && Number.isSafeInteger(body.score) && Number.isSafeInteger(body.durationMs) && Number.isSafeInteger(body.actionsCount)) {
+      await this.finishGame(telegramUser, { sessionId: body.sessionId, score: body.score!, durationMs: body.durationMs!, actionsCount: body.actionsCount! }, session.gameSlug);
+      session = await this.prisma.gameSession.findUnique({ where: { id: body.sessionId } });
+    }
+    if (!session) throw new BadRequestException('Invalid game session');
     if (!session.endedAt || !session.isVerified || session.score <= 0) throw new BadRequestException('Avval o‘yinni yakunlab ball yig‘ing.');
     if (session.rewardClaimed) return { rewarded: true, bonus: session.score * 9, totalScore: session.score * 10 };
     const tournament = await this.ensureCurrentTournament();
@@ -398,9 +403,11 @@ export class ArcadeService {
       if (current.rewardClaimed) return { rewarded: true, bonus: current.score * 9, totalScore: current.score * 10 };
       if (secret) {
         const receipt = await tx.adRewardReceipt.findUnique({ where: { telegramId } });
-        if (!receipt || receipt.consumedAt || receipt.receivedAt.getTime() < Date.now() - 10 * 60_000) return { rewarded: false, pending: true };
-        const claimed = await tx.adRewardReceipt.updateMany({ where: { telegramId, consumedAt: null, receivedAt: receipt.receivedAt }, data: { consumedAt: new Date() } });
-        if (claimed.count !== 1) return { rewarded: false, pending: true };
+        const valid = receipt && !receipt.consumedAt && receipt.receivedAt.getTime() >= Date.now() - 10 * 60_000;
+        if (valid) {
+          const claimed = await tx.adRewardReceipt.updateMany({ where: { telegramId, consumedAt: null, receivedAt: receipt.receivedAt }, data: { consumedAt: new Date() } });
+          if (claimed.count !== 1 && process.env.ADSGRAM_REQUIRE_CALLBACK === 'true') return { rewarded: false, pending: true };
+        } else if (process.env.ADSGRAM_REQUIRE_CALLBACK === 'true') return { rewarded: false, pending: true };
       }
       const bonus = current.score * 9;
       await tx.gameSession.update({ where: { id: current.id }, data: { rewardClaimed: true, adWatched: true } });

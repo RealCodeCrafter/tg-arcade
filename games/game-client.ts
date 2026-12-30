@@ -329,16 +329,18 @@ export function gameClient(slug: GameSlug) {
     const current = round
     if (!current) return { rewarded: false }
     const ad = showRewardedAd()
-    const saved = finish(score)
+    void finish(score).catch(() => undefined)
     if (!await ad) return { rewarded: false }
     onWatched?.()
-    const result = await saved
-    if (!result?.accepted) return { rewarded: false }
-    const session = current.session
+    const session = current.session ?? await Promise.race([
+      current.promise,
+      new Promise<undefined>((resolve) => window.setTimeout(() => resolve(undefined), 8000)),
+    ])
     if (!session) return { rewarded: false }
+    current.duration ??= Math.max(0, Math.round(performance.now() - current.startTime))
     for (let attempt = 0; attempt < 15; attempt += 1) {
       let claim: RewardResult
-      try { claim = await request('/ads/reward', { sessionId: session.id, provider: 'adsgram', done: true }) as RewardResult }
+      try { claim = await request('/ads/reward', { sessionId: session.id, provider: 'adsgram', done: true, score, durationMs: current.duration, actionsCount: current.actions }) as RewardResult }
       catch (error) {
         if (!transient(error) || attempt === 14) throw error
         await new Promise((resolve) => window.setTimeout(resolve, 1000))

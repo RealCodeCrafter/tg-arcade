@@ -200,7 +200,9 @@ describe('ArcadeService weekly tournament', () => {
   it('requires an AdsGram receipt when a reward secret is configured', async () => {
     const { service, prisma, tx } = setup();
     const previous = process.env.ADSGRAM_REWARD_SECRET;
+    const strict = process.env.ADSGRAM_REQUIRE_CALLBACK;
     process.env.ADSGRAM_REWARD_SECRET = 'test-secret';
+    process.env.ADSGRAM_REQUIRE_CALLBACK = 'true';
     try {
       prisma.user.findUnique.mockResolvedValue({ id: 'user' });
       const session = { id: 'session', userId: 'user', tournamentId: current.id, endedAt: now, isVerified: true, score: 5, rewardClaimed: false };
@@ -213,6 +215,29 @@ describe('ArcadeService weekly tournament', () => {
     } finally {
       if (previous === undefined) delete process.env.ADSGRAM_REWARD_SECRET;
       else process.env.ADSGRAM_REWARD_SECRET = previous;
+      if (strict === undefined) delete process.env.ADSGRAM_REQUIRE_CALLBACK;
+      else process.env.ADSGRAM_REQUIRE_CALLBACK = strict;
+    }
+  });
+
+  it('does not block a second game when an optional AdsGram callback is missing', async () => {
+    const { service, prisma, tx } = setup();
+    const previous = process.env.ADSGRAM_REWARD_SECRET;
+    const strict = process.env.ADSGRAM_REQUIRE_CALLBACK;
+    process.env.ADSGRAM_REWARD_SECRET = 'test-secret';
+    delete process.env.ADSGRAM_REQUIRE_CALLBACK;
+    try {
+      prisma.user.findUnique.mockResolvedValue({ id: 'user' });
+      const session = { id: 'session', userId: 'user', tournamentId: current.id, endedAt: now, isVerified: true, score: 5, rewardClaimed: false };
+      prisma.gameSession.findUnique.mockResolvedValue(session);
+      tx.gameSession.findUnique.mockResolvedValue(session);
+      tx.adRewardReceipt.findUnique.mockResolvedValue({ telegramId: '1', receivedAt: now, consumedAt: now });
+      expect(await service.rewardAd({ id: 1 }, { sessionId: 'session', provider: 'adsgram', done: true })).toEqual({ rewarded: true, bonus: 45, totalScore: 50 });
+    } finally {
+      if (previous === undefined) delete process.env.ADSGRAM_REWARD_SECRET;
+      else process.env.ADSGRAM_REWARD_SECRET = previous;
+      if (strict === undefined) delete process.env.ADSGRAM_REQUIRE_CALLBACK;
+      else process.env.ADSGRAM_REQUIRE_CALLBACK = strict;
     }
   });
 
