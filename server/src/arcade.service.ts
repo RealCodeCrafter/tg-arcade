@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, ForbiddenException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
 import { PrismaService } from './prisma.service';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -377,16 +378,57 @@ export class ArcadeService {
     };
   }
 
-  async rewardAd(telegramUser: any, body: { sessionId: string; provider?: string }) {
+  async rewardAd(telegramUser: any, body: { sessionId: string; provider?: string; done?: boolean }) {
     if (!body.sessionId) throw new BadRequestException('sessionId is required');
+    if (body.provider !== 'adsgram' || body.done !== true) throw new BadRequestException('Reklama to‘liq ko‘rilmagan.');
     const telegramId = String(telegramUser?.id ?? '');
     const user = await this.prisma.user.findUnique({ where: { telegramId } });
     if (!user) throw new ForbiddenException('User is not registered');
-
-    await this.prisma.gameSession.update({
-      where: { id: body.sessionId },
-      data: { adWatched: true },
+    const session = await this.prisma.gameSession.findUnique({ where: { id: body.sessionId } });
+    if (!session || session.userId !== user.id) throw new ForbiddenException('Session belongs to another user');
+    if (!session.endedAt || !session.isVerified || session.score <= 0) throw new BadRequestException('Avval o‘yinni yakunlab ball yig‘ing.');
+    if (session.rewardClaimed) return { rewarded: true, bonus: session.score * 9, totalScore: session.score * 10 };
+    const tournament = await this.ensureCurrentTournament();
+    if (session.tournamentId && session.tournamentId !== tournament.id) throw new BadRequestException('Turnir tugadi.');
+    const secret = process.env.ADSGRAM_REWARD_SECRET;
+    if (process.env.NODE_ENV === 'production' && !secret) throw new BadRequestException('Reklama tasdiqlash sozlanmagan.');
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${user.id}))`;
+      const current = await tx.gameSession.findUnique({ where: { id: session.id } });
+      if (!current || current.userId !== user.id) throw new ForbiddenException('Session belongs to another user');
+      if (current.rewardClaimed) return { rewarded: true, bonus: current.score * 9, totalScore: current.score * 10 };
+      if (secret) {
+        const receipt = await tx.adRewardReceipt.findUnique({ where: { telegramId } });
+        if (!receipt || receipt.consumedAt || receipt.receivedAt.getTime() < Date.now() - 10 * 60_000) return { rewarded: false, pending: true };
+        const claimed = await tx.adRewardReceipt.updateMany({ where: { telegramId, consumedAt: null, receivedAt: receipt.receivedAt }, data: { consumedAt: new Date() } });
+        if (claimed.count !== 1) return { rewarded: false, pending: true };
+      }
+      const bonus = current.score * 9;
+      await tx.gameSession.update({ where: { id: current.id }, data: { rewardClaimed: true, adWatched: true } });
+      await tx.user.update({ where: { id: user.id }, data: { totalScore: { increment: bonus } } });
+      await tx.weeklyScore.upsert({
+        where: { tournamentId_userId: { tournamentId: tournament.id, userId: user.id } },
+        create: { tournamentId: tournament.id, userId: user.id, score: bonus },
+        update: { score: { increment: bonus } },
+      });
+      return { rewarded: true, bonus, totalScore: current.score * 10 };
     });
-    return { rewarded: true, provider: body.provider ?? 'demo', energyGranted: 1 };
+  }
+
+  async confirmAdReward(telegramId: string | undefined, secret: string | undefined) {
+    const expected = process.env.ADSGRAM_REWARD_SECRET;
+    if (!expected || !secret) throw new ForbiddenException('Invalid reward confirmation');
+    const actual = Buffer.from(secret);
+    const target = Buffer.from(expected);
+    if (actual.length !== target.length || !timingSafeEqual(actual, target)) throw new ForbiddenException('Invalid reward confirmation');
+    if (!telegramId || !/^\d{1,20}$/.test(telegramId)) throw new BadRequestException('Invalid Telegram ID');
+    const existing = await this.prisma.adRewardReceipt.findUnique({ where: { telegramId } });
+    if (existing && Date.now() - existing.receivedAt.getTime() < 5000) return { ok: true };
+    await this.prisma.adRewardReceipt.upsert({
+      where: { telegramId },
+      create: { telegramId },
+      update: { receivedAt: new Date(), consumedAt: null },
+    });
+    return { ok: true };
   }
 }

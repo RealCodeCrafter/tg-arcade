@@ -27,6 +27,22 @@ export default function App() {
   const client = useRef(gameClient('tap'))
   const [saveStatus, setSaveStatus] = useState('')
   const [saveError, setSaveError] = useState(false)
+  const [rewardStatus, setRewardStatus] = useState('')
+  const [rewardBusy, setRewardBusy] = useState(false)
+  const [rewardedScore, setRewardedScore] = useState(0)
+  const watchAd = async () => {
+    if (rewardBusy) return
+    const token = round.current
+    setRewardBusy(true); setRewardStatus('')
+    try {
+      const result = await client.current.reward(score)
+      if (token !== round.current) return
+      if (result.rewarded) { setRewardedScore(result.totalScore ?? score * 10); setRewardStatus('10x ball qo‘shildi!') }
+      else setRewardStatus(result.pending ? 'Reklama tasdiqlanmoqda. Birozdan keyin qayta urinib ko‘ring.' : 'Reklama tugamadi. Oddiy ballingiz saqlandi.')
+    } catch {
+      if (token === round.current) setRewardStatus('Reklama hozir mavjud emas. Oddiy ballingiz saqlandi.')
+    } finally { if (token === round.current) setRewardBusy(false) }
+  }
   const finish = (value: number) => {
     const token = round.current
     setSaveStatus('Ball saqlanmoqda…'); setSaveError(false)
@@ -115,6 +131,7 @@ export default function App() {
   const start = () => {
     unlockGameSound()
     setSaveStatus(''); setSaveError(false)
+    setRewardStatus(''); setRewardBusy(false); setRewardedScore(0)
     round.current += 1; running.current = true
     void client.current.start()?.catch(() => undefined)
     if (queueTimer.current !== null) window.clearTimeout(queueTimer.current)
@@ -135,7 +152,7 @@ export default function App() {
         <div className="knife-grid" />
         {saveError && saveStatus && <div className="game-feedback"><p className="game-save-status error" role="alert">{saveStatus}</p><button className="game-retry" onPointerDown={(event) => event.stopPropagation()} onClick={() => finish(score)}>Ballni qayta saqlash</button></div>}
         {!started && !finished && <div className="knife-panel"><div className="knife-logo">🔪</div><h1>Pichoq Aylana</h1><p>Har qadalgan pichoq 1 ball. Pichoqlar bir-biriga tegmasin. Ball limiti yo‘q.</p><button onPointerDown={(event) => { if (event.pointerType === 'mouse' && event.button !== 0) return; event.preventDefault(); event.stopPropagation(); unlockGameSound(); start() }} onClick={(event) => { event.stopPropagation(); if (event.detail === 0) start() }}><Play fill="currentColor" /> O‘YNASH</button></div>}
-        {finished && <div className="knife-panel"><small>{message}</small><h1>{score} ball</h1><p>Yana bir marta urinib ko‘r.</p><button onPointerDown={(event) => { if (event.pointerType === 'mouse' && event.button !== 0) return; event.preventDefault(); event.stopPropagation(); unlockGameSound(); start() }} onClick={(event) => { event.stopPropagation(); if (event.detail === 0) start() }}><RotateCcw /> QAYTA O‘YNASH</button></div>}
+        {finished && <div className="knife-panel"><small>{message}</small><h1>{rewardedScore || score} ball</h1><p>Yana bir marta urinib ko‘r.</p>{score > 0 && !rewardedScore && <button className="reward-ad-button" disabled={rewardBusy} onPointerDown={(event) => event.stopPropagation()} onClick={() => void watchAd()}>{rewardBusy ? 'Reklama ochilmoqda…' : `▶ Reklamani ko‘rish — 10x: ${score * 10} ball`}</button>}{rewardStatus && <span className="reward-message" role="status">{rewardStatus}</span>}<button onPointerDown={(event) => { if (event.pointerType === 'mouse' && event.button !== 0) return; event.preventDefault(); event.stopPropagation(); unlockGameSound(); start() }} onClick={(event) => { event.stopPropagation(); if (event.detail === 0) start() }}><RotateCcw /> QAYTA O‘YNASH</button></div>}
         {started && <div className="knife-board">
           <div ref={wheelRef} className="knife-wheel">
             <div className="wheel-rings" />

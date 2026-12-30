@@ -12,6 +12,7 @@ describe('ArcadeService weekly tournament', () => {
       tournamentWinner: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
       gameSession: { findUnique: jest.fn().mockResolvedValue({ id: 'session', endedAt: null }), update: jest.fn(), count: jest.fn().mockResolvedValue(0) },
       user: { update: jest.fn() },
+      adRewardReceipt: { findUnique: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     };
     const prisma = Object.assign(new PrismaService(), {
       $transaction: jest.fn((callback: (transaction: typeof tx) => unknown) => typeof callback === 'function' ? callback(tx) : Promise.resolve(callback)),
@@ -172,5 +173,46 @@ describe('ArcadeService weekly tournament', () => {
     await expect(service.adminOverview(123)).rejects.toThrow('Admin access required');
     await expect(service.adminTop(123)).rejects.toThrow('Admin access required');
     await expect(service.adminMarkPaid(123, 'week', 1)).rejects.toThrow('Admin access required');
+  });
+
+  it('adds only nine bonus points once for a completed 10x rewarded round', async () => {
+    const { service, prisma, tx } = setup();
+    prisma.user.findUnique.mockResolvedValue({ id: 'user' });
+    const session = { id: 'session', userId: 'user', gameSlug: 'memory', tournamentId: current.id, endedAt: now, isVerified: true, score: 5, rewardClaimed: false };
+    prisma.gameSession.findUnique.mockResolvedValue(session);
+    tx.gameSession.findUnique.mockResolvedValue(session);
+    const result = await service.rewardAd({ id: 1 }, { sessionId: 'session', provider: 'adsgram', done: true });
+    expect(result).toEqual({ rewarded: true, bonus: 45, totalScore: 50 });
+    expect(tx.weeklyScore.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: { tournamentId: current.id, userId: 'user', score: 45 } }));
+    prisma.gameSession.findUnique.mockResolvedValue({ ...session, rewardClaimed: true });
+    expect(await service.rewardAd({ id: 1 }, { sessionId: 'session', provider: 'adsgram', done: true })).toEqual({ rewarded: true, bonus: 45, totalScore: 50 });
+    expect(tx.weeklyScore.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not award an unfinished ad or a session without points', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findUnique.mockResolvedValue({ id: 'user' });
+    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', endedAt: now, isVerified: true, score: 0 });
+    await expect(service.rewardAd({ id: 1 }, { sessionId: 'session', provider: 'adsgram', done: false })).rejects.toThrow('to‘liq');
+    await expect(service.rewardAd({ id: 1 }, { sessionId: 'session', provider: 'adsgram', done: true })).rejects.toThrow('ball');
+  });
+
+  it('requires an AdsGram receipt when a reward secret is configured', async () => {
+    const { service, prisma, tx } = setup();
+    const previous = process.env.ADSGRAM_REWARD_SECRET;
+    process.env.ADSGRAM_REWARD_SECRET = 'test-secret';
+    try {
+      prisma.user.findUnique.mockResolvedValue({ id: 'user' });
+      const session = { id: 'session', userId: 'user', tournamentId: current.id, endedAt: now, isVerified: true, score: 5, rewardClaimed: false };
+      prisma.gameSession.findUnique.mockResolvedValue(session);
+      tx.gameSession.findUnique.mockResolvedValue(session);
+      tx.adRewardReceipt.findUnique.mockResolvedValue(null);
+      expect(await service.rewardAd({ id: 1 }, { sessionId: 'session', provider: 'adsgram', done: true })).toEqual({ rewarded: false, pending: true });
+      tx.adRewardReceipt.findUnique.mockResolvedValue({ telegramId: '1', receivedAt: now, consumedAt: null });
+      expect(await service.rewardAd({ id: 1 }, { sessionId: 'session', provider: 'adsgram', done: true })).toEqual({ rewarded: true, bonus: 45, totalScore: 50 });
+    } finally {
+      if (previous === undefined) delete process.env.ADSGRAM_REWARD_SECRET;
+      else process.env.ADSGRAM_REWARD_SECRET = previous;
+    }
   });
 });

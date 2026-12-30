@@ -3,6 +3,33 @@ import './game-status.css'
 type GameSlug = 'tap' | 'dodge' | 'memory'
 type Session = { id: string }
 type Result = { accepted: boolean; scoreAdded: number; alreadySaved?: boolean }
+type RewardResult = { rewarded: boolean; pending?: boolean; bonus?: number; totalScore?: number }
+
+type Adsgram = { init: (options: { blockId: string; debug?: boolean }) => { show: () => Promise<{ done?: boolean; error?: boolean }> } }
+let adsReady: Promise<Adsgram> | undefined
+
+export const showRewardedAd = () => {
+  if (!adsReady) adsReady = new Promise<Adsgram>((resolve, reject) => {
+    const existing = (window as Window & { Adsgram?: Adsgram }).Adsgram
+    if (existing) { resolve(existing); return }
+    const script = document.createElement('script')
+    script.src = 'https://sad.adsgram.ai/js/sad.min.js'
+    script.async = true
+    script.onload = () => {
+      const sdk = (window as Window & { Adsgram?: Adsgram }).Adsgram
+      if (sdk) resolve(sdk)
+      else { adsReady = undefined; reject(new Error('Reklama hozir mavjud emas.')) }
+    }
+    script.onerror = () => { adsReady = undefined; script.remove(); reject(new Error('Reklama hozir mavjud emas.')) }
+    document.head.appendChild(script)
+  })
+  return adsReady.then(async (sdk) => {
+    const blockId = import.meta.env.VITE_ADSGRAM_BLOCK_ID || '69036'
+    const debug = import.meta.env.VITE_ADSGRAM_DEBUG === 'true' || import.meta.env.DEV
+    const result = await sdk.init({ blockId, debug }).show().catch(() => undefined)
+    return Boolean(result?.done && !result.error)
+  })
+}
 
 export const POINT_INTERVAL_MS = 900
 export const PIPE_TICK_MS = 25
@@ -134,7 +161,7 @@ async function request(path: string, body?: object, attempt = 0): Promise<any> {
 
 export function gameClient(slug: GameSlug) {
   let userId: string | null = null
-  type Round = { session?: Session; promise?: Promise<Session>; startTime: number; actions: number; duration?: number; submitting: boolean }
+  type Round = { session?: Session; promise?: Promise<Session>; finished?: Promise<Result | undefined>; startTime: number; actions: number; duration?: number; submitting: boolean }
   let round: Round | undefined
   const storageKey = `arcade-pending-scores-${slug}`
   const pending = new Map<string, PendingScore>()
@@ -192,7 +219,7 @@ export function gameClient(slug: GameSlug) {
     return current.promise
   }
   const action = () => { if (round) round.actions += 1 }
-  const finish = async (score: number) => {
+  const save = async (score: number) => {
     const current = round
     if (!current || current.submitting || (!current.session && !current.promise)) return
     if (score === 0) return { accepted: true, scoreAdded: 0 }
@@ -229,5 +256,32 @@ export function gameClient(slug: GameSlug) {
       current.submitting = false
     }
   }
-  return { start, action, finish }
+  const finish = (score: number) => {
+    const current = round
+    if (!current) return Promise.resolve(undefined)
+    if (current.finished) return current.finished
+    const task = save(score)
+    current.finished = task
+    void task.catch(() => { if (current.finished === task) current.finished = undefined })
+    return task
+  }
+  const reward = async (score: number): Promise<RewardResult> => {
+    if (score <= 0) return { rewarded: false }
+    const current = round
+    if (!current) return { rewarded: false }
+    const ad = showRewardedAd()
+    const saved = finish(score)
+    if (!await ad) return { rewarded: false }
+    const result = await saved
+    if (!result?.accepted) return { rewarded: false }
+    const session = current.session
+    if (!session) return { rewarded: false }
+    for (let attempt = 0; attempt < 15; attempt += 1) {
+      const claim = await request('/ads/reward', { sessionId: session.id, provider: 'adsgram', done: true }) as RewardResult
+      if (claim.rewarded || !claim.pending) return claim
+      await new Promise((resolve) => window.setTimeout(resolve, 1000))
+    }
+    return { rewarded: false, pending: true }
+  }
+  return { start, action, finish, reward }
 }

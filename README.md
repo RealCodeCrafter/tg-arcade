@@ -39,3 +39,9 @@ Telegram Mini App arcade platform with a NestJS/PostgreSQL backend and three Rea
 - The Docker startup applies the Prisma schema before starting NestJS. Generate a public backend domain and check `/api/health`.
 - Keep database credentials private. If a password has been shared in a chat, rotate it in Railway and update the reference or any dependent services.
 - Railway automatically enables Telegram webhooks when `RAILWAY_PUBLIC_DOMAIN` is available. The endpoint is `/api/telegram/webhook`; no polling process should run with the same token. Local polling is disabled by default; set `TELEGRAM_MODE=polling` only if deliberately running a single local instance. Set `PUBLIC_HUB_URL` to the deployed Hub HTTPS URL; without it, the bot opens the configured Mini App through its Telegram deep link.
+
+## AdsGram 10x rewards
+
+- The public Reward Block ID is `69036`. Both active games show the reward after a positive-score round; the base score remains if the user skips or the ad is unavailable.
+- In production, set `ADSGRAM_REWARD_SECRET` in the backend and configure AdsGram's optional **Reward URL** as `https://YOUR-BACKEND/api/ads/confirm?userId=[userId]&secret=YOUR_SECRET`. Use the same secret in both places. AdsGram calls this GET URL with the Telegram ID; the backend consumes the confirmation once per completed round.
+- The frontend can override the public ID with `VITE_ADSGRAM_BLOCK_ID`. Vite development mode uses AdsGram debug ads; production builds do not. `VITE_ADSGRAM_DEBUG=true` can explicitly enable test ads.

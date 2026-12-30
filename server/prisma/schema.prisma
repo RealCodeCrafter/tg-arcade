@@ -78,10 +78,17 @@ model GameSession {
   endedAt      DateTime?
   score        Int      @default(0)
   adWatched    Boolean  @default(false)
+  rewardClaimed Boolean @default(false)
   isVerified   Boolean  @default(false)
   actionsCount Int      @default(0)
   durationMs   Int      @default(0)
   clientHash   String?
   ipHash       String?
   createdAt    DateTime @default(now())
+}
+
+model AdRewardReceipt {
+  telegramId String @id
+  receivedAt DateTime @default(now())
+  consumedAt DateTime?
 }

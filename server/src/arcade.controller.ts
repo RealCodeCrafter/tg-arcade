@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ArcadeService } from './arcade.service';
 import { Public, TelegramAuthGuard } from './telegram-auth.guard';
 
@@ -56,7 +56,13 @@ export class ArcadeController {
   }
 
   @Post('ads/reward')
-  reward(@Req() req: any, @Body() body: { sessionId: string; provider?: string }) {
+  reward(@Req() req: any, @Body() body: { sessionId: string; provider?: string; done?: boolean }) {
     return this.arcade.rewardAd(req.telegramUser, body);
+  }
+
+  @Get('ads/confirm')
+  @Public()
+  confirmAd(@Query('userId') userId: string | undefined, @Query('secret') secret: string | undefined) {
+    return this.arcade.confirmAdReward(userId, secret);
   }
 }
