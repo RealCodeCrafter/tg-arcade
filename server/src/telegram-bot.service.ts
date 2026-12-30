@@ -32,7 +32,7 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
         ? context.reply(
             'O‘yna Pul Topga xush kelibsiz! O‘yin o‘yna, ball yig‘, sovrin yut.',
             Markup.inlineKeyboard([
-              Markup.button.webApp('O‘yna Pul Topni ochish', publicHubUrlHttps ?? ''),
+              [Markup.button.webApp('O‘yna Pul Top', publicHubUrlHttps ?? '')],
             ]),
           )
         : context.reply(
@@ -72,7 +72,7 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
       await this.bot.telegram.callApi('setChatMenuButton', {
         menu_button: {
           type: 'web_app',
-          text: 'O‘yna Pul Top',
+          text: 'O‘yna',
           web_app: { url: publicHubUrlHttps },
         },
       });
