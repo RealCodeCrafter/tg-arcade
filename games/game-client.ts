@@ -20,14 +20,21 @@ const reportAd = (event: string) => {
 
 class AdError extends Error {}
 
-export const showRewardedAd = () => {
+export const prepareRewardedAd = () => {
   restoreLaunchParams()
   if (!adsReady) adsReady = new Promise<Adsgram>((resolve, reject) => {
     const existing = (window as Window & { Adsgram?: Adsgram }).Adsgram
     if (existing) { resolve(existing); return }
+    const previous = document.querySelector<HTMLScriptElement>('script[data-adsgram-sdk]')
+    if (previous) {
+      previous.addEventListener('load', () => { const sdk = (window as Window & { Adsgram?: Adsgram }).Adsgram; if (sdk) resolve(sdk); else { adsReady = undefined; reject(new AdError('Reklama SDK yuklanmadi.')) } }, { once: true })
+      previous.addEventListener('error', () => { adsReady = undefined; previous.remove(); reject(new AdError('Reklama SDK yuklanmadi. Internetni tekshiring.')) }, { once: true })
+      return
+    }
     const script = document.createElement('script')
     script.src = 'https://sad.adsgram.ai/js/sad.min.js'
     script.async = true
+    script.dataset.adsgramSdk = 'true'
     script.onload = () => {
       const sdk = (window as Window & { Adsgram?: Adsgram }).Adsgram
       if (sdk) resolve(sdk)
@@ -36,15 +43,22 @@ export const showRewardedAd = () => {
     script.onerror = () => { adsReady = undefined; script.remove(); reject(new AdError('Reklama SDK yuklanmadi. Internetni tekshiring.')) }
     document.head.appendChild(script)
   })
-  return adsReady.then(async (sdk) => {
+  return adsReady.then((sdk) => {
     const blockId = import.meta.env.VITE_ADSGRAM_BLOCK_ID || '69036'
     const debug = import.meta.env.VITE_ADSGRAM_DEBUG === 'true' || import.meta.env.DEV
-    const controller = adController ?? sdk.init({ blockId, debug })
-    adController = controller
+    if (!adController) adController = sdk.init({ blockId, debug })
+    return adController
+  })
+}
+
+export const showRewardedAd = (onWatched?: () => void) => {
+  return prepareRewardedAd().then((controller) => {
     return new Promise<boolean>((resolve, reject) => {
       let settled = false
       let skipTimer: number | undefined
       let unsuitable = false
+      let notified = false
+      const notify = () => { if (!notified) { notified = true; onWatched?.() } }
       const rejectAd = (message: string) => reject(new AdError(message))
       const cleanup = () => {
         clearTimeout(timer)
@@ -62,6 +76,7 @@ export const showRewardedAd = () => {
         settled = true
         cleanup()
         reportAd(done ? 'rewarded' : 'not rewarded')
+        if (done) notify()
         resolve(done)
       }
       const onReward = () => { reportAd('onReward/onComplete'); finish(true) }
@@ -481,7 +496,7 @@ export function gameClient(slug: GameSlug) {
     const task = (async () => {
       if (!current.watched) {
         adBusy = true
-        try { current.watched = await showRewardedAd() }
+        try { current.watched = await showRewardedAd(() => { current.watched = true; onWatched?.() }) }
         finally { adBusy = false }
       }
       if (!current.watched) return { rewarded: false, reason: 'ad-not-completed' }

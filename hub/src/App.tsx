@@ -392,7 +392,7 @@ function App() {
         </div>
         <button className="profile" aria-label="Profilni ochish" onClick={() => setActiveTab('profile')}>
           <span className="online-dot" />
-          <span className="avatar">V</span>
+          <span className="avatar">{(apiUser?.firstName || apiUser?.username || 'V').slice(0, 1).toUpperCase()}</span>
         </button>
       </header>
       {restartNotice && <div className="restart-notice" role="status">Yangi hafta boshlandi! Barcha haftalik ballar 0 dan.</div>}
