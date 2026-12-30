@@ -129,6 +129,14 @@ describe('ArcadeService weekly tournament', () => {
     expect(tx.weeklyScore.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: { tournamentId: current.id, userId: 'user', score: 900 } }));
   });
 
+  it('accepts a 17-point fruit round with the actual fruit spawn spacing', async () => {
+    const { service, prisma } = setup();
+    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'memory', tournamentId: current.id, startedAt: new Date(now.getTime() - 20000), actionSecret: 'secret', actionIndex: 0 });
+    prisma.user.findUnique.mockResolvedValue({ id: 'user' });
+    const result = await service.finishGame({ id: 1 }, signed('session', 17, 13000, 'memory', 702), 'memory');
+    expect(result).toEqual({ accepted: true, scoreAdded: 17, sessionId: 'session' });
+  });
+
   it('rejects unrealistic scoring pace and scores without matching actions', async () => {
     const { service, prisma } = setup();
     prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'memory', tournamentId: current.id, startedAt: new Date(now.getTime() - 20000), actionSecret: 'secret', actionIndex: 21 });
@@ -285,6 +293,7 @@ describe('ArcadeService weekly tournament', () => {
     const session = { id: 'session', userId: 'user', gameSlug: 'memory', tournamentId: current.id, endedAt: now, isVerified: true, score: 5, rewardClaimed: false };
     prisma.gameSession.findUnique.mockResolvedValue(session);
     tx.gameSession.findUnique.mockResolvedValue(session);
+    tx.adRewardReceipt.findUnique.mockResolvedValue({ telegramId: '1', receivedAt: now, consumedAt: null });
     const result = await service.rewardAd({ id: 1 }, { sessionId: 'session', provider: 'adsgram', done: true });
     expect(result).toEqual({ rewarded: true, bonus: 45, totalScore: 50 });
     expect(tx.weeklyScore.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: { tournamentId: current.id, userId: 'user', score: 45 } }));

@@ -82,7 +82,7 @@ export default function App() {
         setRewardedScore(total); setBest((value) => { const next = Math.max(value, total); localStorage.setItem('fruit-best', String(next)); return next })
         setRewardStatus('10x ball qo‘shildi!'); setCelebration(true)
       }
-      else setRewardStatus(result.pending ? 'Ball tasdiqlanmoqda. Qayta urinib ko‘ring.' : 'Reklama to‘liq ko‘rilmadi. Oddiy ballingiz saqlandi.')
+      else setRewardStatus(result.pending ? 'Reklama tasdiqlanmoqda. Bonus avtomatik tekshiriladi.' : 'Reklama to‘liq ko‘rilmadi.')
     } catch (error) {
       if (token === round.current) setRewardStatus(rewardErrorMessage(error))
     } finally { if (token === round.current) setRewardBusy(false) }
@@ -138,6 +138,7 @@ export default function App() {
       if (now >= nextSpawn.current) {
         const expected = client.current.kind(scoreRef.current)
         if (!expected) return
+        if (remaining.some((fruit) => fruit.kind !== 'bomb')) return
         remaining.push(createFruit(nextId.current++, now, elapsed, false, expected))
         nextSpawn.current = now + fruitSpawnInterval(elapsed)
       }
@@ -154,6 +155,7 @@ export default function App() {
       endGame('bomb')
       return
     }
+    nextSpawn.current = Math.max(nextSpawn.current, performance.now() + 500)
     void client.current.action(fruit.kind)?.catch(() => undefined)
     setSliced({ x, y, emoji: fruit.emoji })
     window.setTimeout(() => setSliced(null), 320)

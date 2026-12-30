@@ -1,5 +1,6 @@
 import './game-status.css'
 import { fruitKind, proofPayload, type GameActionLog } from '../server/src/game-proof'
+import { adOutcome, type AdResult } from './ad-outcome'
 
 type GameSlug = 'tap' | 'dodge' | 'memory'
 type Session = { id: string; actionToken?: string; kinds?: string[] }
@@ -8,7 +9,6 @@ type RewardResult = { rewarded: boolean; pending?: boolean; bonus?: number; tota
 const PRODUCTION_API = 'https://tg-arcade-production.up.railway.app'
 const API_TIMEOUT = 8000
 
-type AdResult = { done?: boolean; error?: boolean; description?: string }
 type AdController = { show: () => Promise<AdResult>; addEventListener?: (event: string, callback: () => void) => void; removeEventListener?: (event: string, callback: () => void) => void }
 type Adsgram = { init: (options: { blockId: string; debug?: boolean }) => AdController }
 let adsReady: Promise<Adsgram> | undefined
@@ -43,8 +43,8 @@ export const showRewardedAd = () => {
     adController = controller
     return new Promise<boolean>((resolve, reject) => {
       let settled = false
-      let started = false
       let skipTimer: number | undefined
+      let unsuitable = false
       const rejectAd = (message: string) => reject(new AdError(message))
       const cleanup = () => {
         clearTimeout(timer)
@@ -55,7 +55,7 @@ export const showRewardedAd = () => {
         controller.removeEventListener?.('onSkip', onSkip)
         controller.removeEventListener?.('onError', onError)
         controller.removeEventListener?.('onBannerNotFound', onError)
-        controller.removeEventListener?.('onNotSuitable', onError)
+        controller.removeEventListener?.('onNotSuitable', onNotSuitable)
       }
       const finish = (done: boolean) => {
         if (settled) return
@@ -65,7 +65,15 @@ export const showRewardedAd = () => {
         resolve(done)
       }
       const onReward = () => { reportAd('onReward/onComplete'); finish(true) }
-      const onStart = () => { started = true; reportAd('onStart') }
+      const onStart = () => { reportAd('onStart') }
+      const onNotSuitable = () => {
+        unsuitable = true
+        reportAd('onNotSuitable')
+        if (settled) return
+        settled = true
+        cleanup()
+        rejectAd('AdsGram reklama uchun tasdiq bermadi. Birozdan keyin qayta urinib ko‘ring.')
+      }
       const onSkip = () => {
         if (settled) return
         reportAd('onSkip')
@@ -75,7 +83,6 @@ export const showRewardedAd = () => {
       const onError = () => {
         if (settled) return
         reportAd('onError/onBannerNotFound/onNotSuitable')
-        if (started) { onSkip(); return }
         settled = true
         cleanup()
         rejectAd('Reklama yuklanmadi. Qayta urinib ko‘ring.')
@@ -87,22 +94,36 @@ export const showRewardedAd = () => {
       controller.addEventListener?.('onSkip', onSkip)
       controller.addEventListener?.('onError', onError)
       controller.addEventListener?.('onBannerNotFound', onError)
-      controller.addEventListener?.('onNotSuitable', onError)
+      controller.addEventListener?.('onNotSuitable', onNotSuitable)
       try {
         Promise.resolve(controller.show()).then((result) => {
-          if (result?.done && !result.error) finish(true)
-          else if (result?.error) onError()
-          else onSkip()
+          const outcome = adOutcome(result)
+          reportAd(`show resolved: ${outcome}`)
+          if (outcome === 'reward' && !unsuitable) finish(true)
+          else if (outcome === 'not-suitable') onNotSuitable()
+          else if (outcome === 'error') onError()
+          else if (outcome === 'skip') onSkip()
         }, (error: AdResult | Error) => {
+          if (error && 'done' in error) {
+            const outcome = adOutcome(error)
+            reportAd(`show rejected: ${outcome}`)
+            if (outcome === 'not-suitable') { onNotSuitable(); return }
+            if (outcome === 'reward' && !unsuitable) { finish(true); return }
+            if (outcome === 'skip') { onSkip(); return }
+          }
           if (error && 'error' in error && error.error && error.description) {
             if (settled) return
             settled = true
             cleanup()
             rejectAd(error.description)
-          } else if (error && 'done' in error && error.done) finish(true)
-          else onSkip()
+          } else if (error instanceof Error) {
+            if (settled) return
+            settled = true
+            cleanup()
+            rejectAd(error.message || 'Reklama yuklanmadi.')
+          }
         })
-      } catch { finish(false) }
+      } catch (error) { if (settled) return; settled = true; cleanup(); rejectAd(error instanceof Error ? error.message : 'Reklama ochilmadi.') }
     })
   })
 }
@@ -122,14 +143,19 @@ export const gameResultMessage = (result: Result | undefined, score: number) => 
 
 export const gameErrorMessage = (error: Error) => {
   if (error.message.includes('Score exceeds permitted game pace') || error.message.includes('Ball tezligi')) return 'Ball tekshiruvi vaqtincha xato berdi. Qayta urinib ko‘ring.'
+  if (error.message.includes('Invalid fruit action')) return 'Meva tekshiruvi xato berdi. Qayta urinib ko‘ring.'
+  if (error.message.includes('Actions are too fast')) return 'Harakatlar juda tez yuborildi. Qayta urinib ko‘ring.'
+  if (error.message.includes('Invalid action proof')) return 'Raund tekshiruvi xato berdi. Qayta urinib ko‘ring.'
   if (error.message.includes('Turnir tugadi')) return 'Turnir tugadi. Yangi haftada o‘yinni qayta boshlang.'
   if (error.message.includes('Invalid or completed game session')) return 'Bu raund allaqachon yakunlangan.'
+  if (error instanceof RequestError && error.status === 404) return 'Serverning yangi versiyasi hali deploy qilinmagan. Birozdan keyin qayta urinib ko‘ring.'
   return 'Ball saqlanmadi. Qayta urinib ko‘ring.'
 }
 
 export const rewardErrorMessage = (error: unknown) => {
   if (error instanceof RequestError) {
     if (error.status === 400 || error.status === 403) return error.message
+    if (error.status === 404) return 'Serverning yangi versiyasi hali deploy qilinmagan. Birozdan keyin qayta urinib ko‘ring.'
     return 'Bonus hozir saqlanmadi. Qayta urinib ko‘ring.'
   }
   if (error instanceof AdError) return `Reklama xatosi: ${error.message}`
@@ -362,6 +388,15 @@ export function gameClient(slug: GameSlug) {
     }
     return { rewarded: false, pending: true }
   }
+  const retryReward = (current: Round, score: number, delay = 5000) => {
+    window.setTimeout(() => {
+      if (round !== current || !current.watched || current.claimed) return
+      void claimReward(current, score).then((result) => {
+        if (result.rewarded) window.dispatchEvent(new CustomEvent('arcade-reward', { detail: result }))
+        else if (result.pending && delay < 30000) retryReward(current, score, delay * 2)
+      }).catch((error) => { if (transient(error) && delay < 30000) retryReward(current, score, delay * 2) })
+    }, delay)
+  }
   const action = (kind: string, angle?: number) => {
     const current = round
     if (!current) return Promise.resolve()
@@ -451,14 +486,14 @@ export function gameClient(slug: GameSlug) {
       }
       if (!current.watched) return { rewarded: false, reason: 'ad-not-completed' }
       onWatched?.()
-      try { return await claimReward(current, score) }
+      try {
+        const result = await claimReward(current, score)
+        if (result.pending) retryReward(current, score)
+        return result
+      }
       catch (error) {
         if (transient(error)) {
-          window.setTimeout(() => {
-            if (round === current && current.watched && !current.claimed) void claimReward(current, score).then((result) => {
-              if (result.rewarded) { current.claimed = result; window.dispatchEvent(new CustomEvent('arcade-reward', { detail: result })) }
-            }).catch(() => undefined)
-          }, 5000)
+          retryReward(current, score)
         }
         throw error
       }
