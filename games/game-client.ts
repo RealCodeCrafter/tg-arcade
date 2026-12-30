@@ -29,13 +29,29 @@ export const showRewardedAd = () => {
     const blockId = import.meta.env.VITE_ADSGRAM_BLOCK_ID || '69036'
     const debug = import.meta.env.VITE_ADSGRAM_DEBUG === 'true' || import.meta.env.DEV
     const controller = sdk.init({ blockId, debug })
-    let rewarded = false
-    const onReward = () => { rewarded = true }
-    controller.addEventListener?.('onReward', onReward)
-    try {
-      const result = await controller.show().catch(() => undefined)
-      return rewarded || Boolean(result?.done && !result.error)
-    } finally { controller.removeEventListener?.('onReward', onReward) }
+    return new Promise<boolean>((resolve) => {
+      let settled = false
+      const finish = (done: boolean) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        controller.removeEventListener?.('onReward', onReward)
+        controller.removeEventListener?.('onSkip', onSkip)
+        controller.removeEventListener?.('onError', onSkip)
+        controller.removeEventListener?.('onBannerNotFound', onSkip)
+        resolve(done)
+      }
+      const onReward = () => finish(true)
+      const onSkip = () => finish(false)
+      const timer = window.setTimeout(() => finish(false), 60000)
+      controller.addEventListener?.('onReward', onReward)
+      controller.addEventListener?.('onSkip', onSkip)
+      controller.addEventListener?.('onError', onSkip)
+      controller.addEventListener?.('onBannerNotFound', onSkip)
+      try {
+        Promise.resolve(controller.show()).then((result) => finish(Boolean(result?.done && !result.error)), () => finish(false))
+      } catch { finish(false) }
+    })
   })
 }
 
@@ -308,13 +324,14 @@ export function gameClient(slug: GameSlug) {
     void task.catch(() => { if (current.finished === task) current.finished = undefined })
     return task
   }
-  const reward = async (score: number): Promise<RewardResult> => {
+  const reward = async (score: number, onWatched?: () => void): Promise<RewardResult> => {
     if (score <= 0) return { rewarded: false }
     const current = round
     if (!current) return { rewarded: false }
     const ad = showRewardedAd()
     const saved = finish(score)
     if (!await ad) return { rewarded: false }
+    onWatched?.()
     const result = await saved
     if (!result?.accepted) return { rewarded: false }
     const session = current.session

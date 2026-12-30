@@ -42,6 +42,12 @@ export default function App() {
   const [rewardStatus, setRewardStatus] = useState('')
   const [rewardBusy, setRewardBusy] = useState(false)
   const [rewardedScore, setRewardedScore] = useState(0)
+  const [celebration, setCelebration] = useState(false)
+  useEffect(() => {
+    if (!celebration) return
+    const timer = window.setTimeout(() => setCelebration(false), 3000)
+    return () => window.clearTimeout(timer)
+  }, [celebration])
   const client = useRef(gameClient('memory'))
   const nextId = useRef(0)
   const round = useRef(0)
@@ -58,9 +64,13 @@ export default function App() {
     const token = round.current
     setRewardBusy(true); setRewardStatus('')
     try {
-      const result = await client.current.reward(score)
+      const result = await client.current.reward(score, () => { if (token === round.current) setRewardStatus('Ball tasdiqlanmoqda…') })
       if (token !== round.current) return
-      if (result.rewarded) { setRewardedScore(result.totalScore ?? score * 10); setRewardStatus('10x ball qo‘shildi!') }
+      if (result.rewarded) {
+        const total = result.totalScore ?? score * 10
+        setRewardedScore(total); setBest((value) => { const next = Math.max(value, total); localStorage.setItem('fruit-best', String(next)); return next })
+        setRewardStatus('10x ball qo‘shildi!'); setCelebration(true)
+      }
       else setRewardStatus(result.pending ? 'Reklama tasdiqlanmoqda. Birozdan keyin qayta urinib ko‘ring.' : 'Reklama tugamadi. Oddiy ballingiz saqlandi.')
     } catch (error) {
       if (token === round.current) setRewardStatus(rewardErrorMessage(error))
@@ -171,7 +181,7 @@ export default function App() {
   const start = () => {
     unlockGameSound()
     setSaveStatus(''); setSaveError(false)
-    setRewardStatus(''); setRewardBusy(false); setRewardedScore(0)
+    setRewardStatus(''); setRewardBusy(false); setRewardedScore(0); setCelebration(false)
     round.current += 1; running.current = true; startedAt.current = performance.now(); nextSpawn.current = startedAt.current + fruitSpawnInterval(0)
     void client.current.start()?.catch(() => undefined)
     scoreRef.current = 0; comboRef.current = 0; nextId.current = 0
@@ -181,12 +191,13 @@ export default function App() {
 
   return <main className="fruit-app" onPointerMove={pointerSlice} onPointerDown={pointerSlice}>
     <header><button onClick={() => { window.location.href = hubUrl }}><ArrowLeft /></button><div><small>BARMОQ BILAN KESISH</small><strong>MEVA KES</strong></div><button><Volume2 /></button></header>
-    <section className="fruit-score"><div><small>BALL</small><strong>{score}</strong></div><div><small>KOMBO</small><strong>x{combo}</strong></div><div><small>BEST</small><strong>{best}</strong></div></section>
+    <section className="fruit-score"><div><small>BALL</small><strong>{rewardedScore || score}</strong></div><div><small>KOMBO</small><strong>x{combo}</strong></div><div><small>BEST</small><strong>{best}</strong></div></section>
     <section className="fruit-arena">
       <div className="fruit-grid" />
+      {celebration && <div className="reward-celebration" role="dialog" aria-modal="true" onPointerDown={(event) => event.stopPropagation()}><div><span>🏆</span><small>TABRIKLAYMIZ!</small><h2>10x BONUS!</h2><strong>{rewardedScore} ball</strong><p>Reklama uchun bonus hisobingizga qo‘shildi.</p><button onClick={() => setCelebration(false)}>Davom etish</button></div></div>}
       {saveError && saveStatus && <div className="game-feedback"><p className="game-save-status error" role="alert">{saveStatus}</p><button className="game-retry" onPointerDown={(event) => event.stopPropagation()} onClick={() => finish(score)}>Ballni qayta saqlash</button></div>}
       {!started && !finished && <div className="fruit-panel"><div className="fruit-logo">🍉</div><h1>Meva Kes</h1><p>Mevaga tegib yoki barmoqni surib kes. Har meva 1 ball. Bomba tegsa yoki meva o‘tkazib yuborilsa, o‘yin tugaydi.</p><button onPointerDown={(event) => { if (event.pointerType === 'mouse' && event.button !== 0) return; event.preventDefault(); event.stopPropagation(); start() }} onClick={(event) => { event.stopPropagation(); if (event.detail === 0) start() }}><Play fill="currentColor" /> O‘YNASH</button></div>}
-      {finished && <div className="fruit-panel"><small>{endReason === 'bomb' ? 'BOMBA TEKKIZDI' : 'MEVA O‘TKAZIB YUBORILDI'}</small><h1>{rewardedScore || score} ball</h1><p>{endReason === 'bomb' ? 'Bombadan qoch va mevalarni kes!' : 'Mevalarni o‘tkazib yuborma, yana urinib ko‘r.'}</p>{score > 0 && !rewardedScore && <button className="reward-ad-button" disabled={rewardBusy} onPointerDown={(event) => event.stopPropagation()} onClick={() => void watchAd()}>{rewardBusy ? 'Reklama ochilmoqda…' : `▶ Reklamani ko‘rish — 10x: ${score * 10} ball`}</button>}{rewardStatus && <span className="reward-message" role="status">{rewardStatus}</span>}<button onPointerDown={(event) => { if (event.pointerType === 'mouse' && event.button !== 0) return; event.preventDefault(); event.stopPropagation(); start() }} onClick={(event) => { event.stopPropagation(); if (event.detail === 0) start() }}><RotateCcw /> QAYTA O‘YNASH</button></div>}
+      {finished && <div className="fruit-panel"><small>{endReason === 'bomb' ? 'BOMBA TEKKIZDI' : 'MEVA O‘TKAZIB YUBORILDI'}</small><h1>{rewardedScore || score} ball</h1><p>{endReason === 'bomb' ? 'Bombadan qoch va mevalarni kes!' : 'Mevalarni o‘tkazib yuborma, yana urinib ko‘r.'}</p>{score > 0 && !rewardedScore && <button className="reward-ad-button" disabled={rewardBusy} onPointerDown={(event) => event.stopPropagation()} onClick={() => void watchAd()}>{rewardBusy ? rewardStatus || 'Reklama ochilmoqda…' : `▶ Reklamani ko‘rish — 10x: ${score * 10} ball`}</button>}{rewardStatus && <span className="reward-message" role="status">{rewardStatus}</span>}<button onPointerDown={(event) => { if (event.pointerType === 'mouse' && event.button !== 0) return; event.preventDefault(); event.stopPropagation(); start() }} onClick={(event) => { event.stopPropagation(); if (event.detail === 0) start() }}><RotateCcw /> QAYTA O‘YNASH</button></div>}
       {started && objects.map((fruit) => <button key={fruit.id} data-id={fruit.id} className={`slice-fruit ${fruit.kind}`} onClick={(event) => { event.stopPropagation(); const arena = event.currentTarget.closest<HTMLElement>('.fruit-arena')?.getBoundingClientRect(); if (arena) slice(fruit, event.clientX - arena.left, event.clientY - arena.top) }} style={{ '--x': `${fruit.x}%`, '--drift': `${fruit.drift}%`, '--spin': `${fruit.spin}deg`, animationDuration: `${fruit.duration}ms` } as React.CSSProperties}><span>{fruit.emoji}</span><i /><i /></button>)}
       {started && <div className="knife-cursor" aria-hidden="true" style={{ left: cursor.x, top: cursor.y }}>🔪</div>}
       {started && sliced && <div className="split-fruit" style={{ left: sliced.x, top: sliced.y }}><span>{sliced.emoji}</span><span>{sliced.emoji}</span></div>}
