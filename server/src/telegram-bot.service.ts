@@ -1,5 +1,6 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { Context, Telegraf, Markup } from 'telegraf';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { ADMIN_TELEGRAM_ID, ArcadeService } from './arcade.service';
 
 const WELCOME_MESSAGE = [
@@ -39,7 +40,25 @@ const adminWeekText = (week: AdminWeek) => [
 export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(TelegramBotService.name);
   private bot?: Telegraf;
+  private polling = false;
+  private webhookSecret?: string;
   constructor(private readonly arcade: ArcadeService) {}
+
+  private webhookUrl() {
+    const configured = process.env.TELEGRAM_WEBHOOK_URL?.trim();
+    const domain = process.env.RAILWAY_PUBLIC_DOMAIN?.trim();
+    if (configured) return configured.startsWith('https://') ? configured : `https://${configured}`;
+    if (domain) return `https://${domain.replace(/^https?:\/\//, '')}/api/telegram/webhook`;
+    return undefined;
+  }
+
+  async handleWebhook(update: Parameters<Telegraf['handleUpdate']>[0], secret?: string) {
+    if (!this.bot || !this.webhookSecret) throw new ServiceUnavailableException('Telegram webhook is not configured');
+    const received = Buffer.from(secret ?? '');
+    const expected = Buffer.from(this.webhookSecret);
+    if (received.length !== expected.length || !timingSafeEqual(received, expected)) throw new ForbiddenException('Invalid Telegram webhook secret');
+    await this.bot.handleUpdate(update);
+  }
 
   private isAdmin(context: { from?: { id: number } }) {
     return String(context.from?.id ?? '') === ADMIN_TELEGRAM_ID;
@@ -133,18 +152,18 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
     const botInfo = await this.bot.telegram.getMe();
     const botUsername = process.env.BOT_USERNAME?.replace(/^@/, '') || botInfo.username || 'OynaPulTopBot';
     const botUrl = `https://t.me/${botUsername}`;
+    const miniAppUrl = `${botUrl}/${process.env.TELEGRAM_MINI_APP || 'app'}`;
+    const openButton = (text: string) => hasHttpsHub
+      ? Markup.button.webApp(text, publicHubUrlHttps ?? '')
+      : Markup.button.url(text, miniAppUrl);
 
     this.bot.start(async (context) => {
       if (context.startPayload) await this.arcade.authenticate(context.from, context.startPayload);
-      return hasHttpsHub
-        ? context.reply(
+      return context.reply(
             WELCOME_MESSAGE,
             Markup.inlineKeyboard([
-              [Markup.button.webApp('O‘yna Pul Topni ochish', publicHubUrlHttps ?? '')],
+              [openButton('O‘yna Pul Topni ochish')],
             ]),
-          )
-        : context.reply(
-            'O‘yna Pul Top local ko‘rinishda ishlayapti. Telegram ichida ochish uchun public HTTPS domen kerak.',
           );
     });
     this.bot.help((context) => context.reply('/play — o‘yinlar, /invite — do‘stlarni taklif qilish.'));
@@ -175,14 +194,12 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
       await context.answerCbQuery();
     });
     this.bot.command('play', (context) =>
-      hasHttpsHub
-        ? context.reply(
+        context.reply(
             'Qaysi o‘yinni o‘ynaymiz?',
             Markup.inlineKeyboard([
-              Markup.button.webApp('O‘yinlarni ochish', publicHubUrlHttps ?? ''),
+              openButton('O‘yinlarni ochish'),
             ]),
-          )
-        : context.reply('O‘yna Pul Top o‘yinlari local ko‘rinishda: http://localhost:5173'),
+          ),
     );
     this.bot.command('invite', async (context) => {
       const user = await this.arcade.authenticate(context.from);
@@ -213,13 +230,27 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
       this.logger.log('Telegram Menu Button configured');
     }
 
-    void this.bot
-      .launch({ dropPendingUpdates: true })
-      .then(() => this.logger.log('Telegram bot polling started'))
-      .catch((error) => this.logger.error(`Telegram bot polling failed: ${String(error)}`));
+    const mode = process.env.TELEGRAM_MODE?.trim().toLowerCase();
+    const webhookUrl = this.webhookUrl();
+    if (mode === 'disabled') {
+      this.logger.log('Telegram updates disabled for this instance');
+    } else if (mode === 'webhook' || (!mode && webhookUrl)) {
+      if (!webhookUrl) throw new Error('TELEGRAM_WEBHOOK_URL or RAILWAY_PUBLIC_DOMAIN is required for Telegram webhook mode');
+      this.webhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET || createHmac('sha256', token).update('tg-arcade-webhook').digest('hex');
+      await this.bot.telegram.setWebhook(webhookUrl, { secret_token: this.webhookSecret });
+      this.logger.log('Telegram webhook configured');
+    } else if (mode === 'polling') {
+      this.polling = true;
+      void this.bot
+        .launch({ dropPendingUpdates: true })
+        .then(() => this.logger.log('Telegram bot polling started'))
+        .catch((error) => this.logger.error(`Telegram bot polling failed: ${String(error)}`));
+    } else {
+      this.logger.log('Telegram polling disabled; set TELEGRAM_MODE=polling only on one local instance');
+    }
   }
 
   async onModuleDestroy() {
-    this.bot?.stop('NestJS application shutdown');
+    if (this.polling) this.bot?.stop('NestJS application shutdown');
   }
 }

@@ -6,10 +6,11 @@ import { PrismaService } from './prisma.service';
 import { TelegramAuthGuard } from './telegram-auth.guard';
 import { TelegramBotService } from './telegram-bot.service';
 import { TournamentScheduler } from './tournament.scheduler';
+import { TelegramWebhookController } from './telegram-webhook.controller';
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true })],
-  controllers: [ArcadeController],
+  controllers: [ArcadeController, TelegramWebhookController],
   providers: [ArcadeService, PrismaService, TelegramAuthGuard, TelegramBotService, TournamentScheduler],
 })
 export class AppModule {}

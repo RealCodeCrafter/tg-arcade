@@ -7,7 +7,9 @@ const mockBot = {
     getMe: jest.fn().mockResolvedValue({ username: 'example_bot' }),
     setMyCommands: jest.fn().mockResolvedValue(true),
     callApi: jest.fn().mockResolvedValue(true),
+    setWebhook: jest.fn().mockResolvedValue(true),
   },
+  handleUpdate: jest.fn().mockResolvedValue(undefined),
   start: jest.fn(),
   help: jest.fn(),
   command: jest.fn(),
@@ -24,12 +26,18 @@ describe('Telegram bot buttons', () => {
   const originalToken = process.env.BOT_TOKEN;
   const originalUrl = process.env.PUBLIC_HUB_URL;
   const originalUsername = process.env.BOT_USERNAME;
+  const originalMode = process.env.TELEGRAM_MODE;
+  const originalWebhook = process.env.TELEGRAM_WEBHOOK_URL;
+  const originalDomain = process.env.RAILWAY_PUBLIC_DOMAIN;
 
   beforeEach(() => {
     jest.clearAllMocks();
     process.env.BOT_TOKEN = 'test-token';
     process.env.PUBLIC_HUB_URL = 'https://example.com';
     delete process.env.BOT_USERNAME;
+    process.env.TELEGRAM_MODE = 'polling';
+    delete process.env.TELEGRAM_WEBHOOK_URL;
+    delete process.env.RAILWAY_PUBLIC_DOMAIN;
   });
 
   afterAll(() => {
@@ -39,6 +47,36 @@ describe('Telegram bot buttons', () => {
     else process.env.PUBLIC_HUB_URL = originalUrl;
     if (originalUsername === undefined) delete process.env.BOT_USERNAME;
     else process.env.BOT_USERNAME = originalUsername;
+    if (originalMode === undefined) delete process.env.TELEGRAM_MODE;
+    else process.env.TELEGRAM_MODE = originalMode;
+    if (originalWebhook === undefined) delete process.env.TELEGRAM_WEBHOOK_URL;
+    else process.env.TELEGRAM_WEBHOOK_URL = originalWebhook;
+    if (originalDomain === undefined) delete process.env.RAILWAY_PUBLIC_DOMAIN;
+    else process.env.RAILWAY_PUBLIC_DOMAIN = originalDomain;
+  });
+
+  it('configures a webhook on Railway instead of launching a second polling instance', async () => {
+    process.env.TELEGRAM_MODE = 'webhook';
+    process.env.RAILWAY_PUBLIC_DOMAIN = 'backend.up.railway.app';
+    const service = new TelegramBotService({} as ArcadeService);
+    await service.onModuleInit();
+    expect(mockBot.launch).not.toHaveBeenCalled();
+    expect(mockBot.telegram.setWebhook).toHaveBeenCalledWith('https://backend.up.railway.app/api/telegram/webhook', { secret_token: expect.any(String) });
+    const secret = mockBot.telegram.setWebhook.mock.calls[0][1].secret_token;
+    await expect(service.handleWebhook({ update_id: 1 }, 'wrong')).rejects.toThrow('Invalid Telegram webhook secret');
+    await service.handleWebhook({ update_id: 1 }, secret);
+    expect(mockBot.handleUpdate).toHaveBeenCalledWith({ update_id: 1 });
+  });
+
+  it('opens the Telegram Mini App directly when no public Hub URL is configured', async () => {
+    delete process.env.PUBLIC_HUB_URL;
+    process.env.BOT_USERNAME = 'OynaPulTopBot';
+    const service = new TelegramBotService({} as ArcadeService);
+    await service.onModuleInit();
+    const context = { reply: jest.fn().mockResolvedValue(undefined) };
+    await mockBot.start.mock.calls[0][0](context);
+    expect(context.reply.mock.calls[0][1].reply_markup.inline_keyboard[0][0].url).toBe('https://t.me/OynaPulTopBot/app');
+    expect(context.reply.mock.calls[0][0]).not.toContain('local');
   });
 
   it('uses the configured new username for bot invite links', async () => {
