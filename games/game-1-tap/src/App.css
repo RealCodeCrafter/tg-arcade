@@ -8,3 +8,5 @@ header{height:72px;display:grid;grid-template-columns:42px 1fr 42px;align-items:
 .knife-wheel i::after{content:"";position:absolute;left:50%;top:50%;width:8px;height:8px;border-radius:50%;background:#ffe4a6;box-shadow:0 0 10px #ffb53c;transform:translate(-50%,-50%)}
 .knife-throw{position:absolute;left:50%;bottom:46px;transform:translateX(-50%);width:58px;height:18px}.knife-throw.throwing{animation:knifeThrow .12s ease-out}@keyframes knifeThrow{to{bottom:38%;transform:translateX(-50%) scale(.65)}}
 .knife-status{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);color:#d8b878;font-size:9px;font-weight:850;letter-spacing:1.4px;white-space:nowrap}
+.knife-wheel{will-change:transform}
+.knife-panel button{touch-action:manipulation}

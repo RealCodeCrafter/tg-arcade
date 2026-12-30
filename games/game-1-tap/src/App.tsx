@@ -9,13 +9,13 @@ export default function App() {
   const [started, setStarted] = useState(false)
   const [finished, setFinished] = useState(false)
   const [score, setScore] = useState(0)
-  const [rotation, setRotation] = useState(0)
   const [knives, setKnives] = useState<number[]>([])
   const [throwing, setThrowing] = useState(false)
   const [throwIndex, setThrowIndex] = useState(0)
   const [message, setMessage] = useState('PICHОQ OT!')
   const [best, setBest] = useState(() => Number(localStorage.getItem('knife-best') ?? 0))
   const rotationRef = useRef(0)
+  const wheelRef = useRef<HTMLDivElement>(null)
   const scoreRef = useRef(0)
   const throwingRef = useRef(false)
   const nextThrowAt = useRef(0)
@@ -38,12 +38,18 @@ export default function App() {
 
   useEffect(() => {
     if (!started) return
-    const timer = window.setInterval(() => {
+    let frame = 0
+    let previous = performance.now()
+    const animate = (now: number) => {
+      const delta = Math.min(50, now - previous)
+      previous = now
       const acceleration = 0.5 + Math.min(scoreRef.current * .14, 2.6)
-      rotationRef.current = (rotationRef.current + acceleration) % 360
-      setRotation(rotationRef.current)
-    }, 16)
-    return () => window.clearInterval(timer)
+      rotationRef.current = (rotationRef.current + acceleration * delta / 16) % 360
+      if (wheelRef.current) wheelRef.current.style.transform = `rotate(${rotationRef.current}deg)`
+      frame = window.requestAnimationFrame(animate)
+    }
+    frame = window.requestAnimationFrame(animate)
+    return () => window.cancelAnimationFrame(frame)
   }, [started])
 
   function scheduleQueued(token: number) {
@@ -114,7 +120,8 @@ export default function App() {
     if (queueTimer.current !== null) window.clearTimeout(queueTimer.current)
     queueTimer.current = null; queued.current = 0
     knivesRef.current = []
-    setKnives([]); setScore(0); scoreRef.current = 0; setRotation(0); rotationRef.current = 0
+    setKnives([]); setScore(0); scoreRef.current = 0; rotationRef.current = 0
+    if (wheelRef.current) wheelRef.current.style.transform = 'rotate(0deg)'
     throwingRef.current = false; setThrowing(false)
     nextThrowAt.current = 0
     setFinished(false); setStarted(true); setMessage('PICHОQ OT!')
@@ -127,10 +134,10 @@ export default function App() {
       <section className="knife-arena" onPointerDown={throwKnife}>
         <div className="knife-grid" />
         {saveError && saveStatus && <div className="game-feedback"><p className="game-save-status error" role="alert">{saveStatus}</p><button className="game-retry" onPointerDown={(event) => event.stopPropagation()} onClick={() => finish(score)}>Ballni qayta saqlash</button></div>}
-        {!started && !finished && <div className="knife-panel"><div className="knife-logo">🔪</div><h1>Pichoq Aylana</h1><p>Har qadalgan pichoq 1 ball. Pichoqlar bir-biriga tegmasin. Ball limiti yo‘q.</p><button onPointerDown={unlockGameSound} onClick={(event) => { event.stopPropagation(); start() }}><Play fill="currentColor" /> O‘YNASH</button></div>}
-        {finished && <div className="knife-panel"><small>{message}</small><h1>{score} ball</h1><p>Yana bir marta urinib ko‘r.</p><button onPointerDown={unlockGameSound} onClick={(event) => { event.stopPropagation(); start() }}><RotateCcw /> QAYTA O‘YNASH</button></div>}
+        {!started && !finished && <div className="knife-panel"><div className="knife-logo">🔪</div><h1>Pichoq Aylana</h1><p>Har qadalgan pichoq 1 ball. Pichoqlar bir-biriga tegmasin. Ball limiti yo‘q.</p><button onPointerDown={(event) => { if (event.pointerType === 'mouse' && event.button !== 0) return; event.preventDefault(); event.stopPropagation(); unlockGameSound(); start() }} onClick={(event) => { event.stopPropagation(); if (event.detail === 0) start() }}><Play fill="currentColor" /> O‘YNASH</button></div>}
+        {finished && <div className="knife-panel"><small>{message}</small><h1>{score} ball</h1><p>Yana bir marta urinib ko‘r.</p><button onPointerDown={(event) => { if (event.pointerType === 'mouse' && event.button !== 0) return; event.preventDefault(); event.stopPropagation(); unlockGameSound(); start() }} onClick={(event) => { event.stopPropagation(); if (event.detail === 0) start() }}><RotateCcw /> QAYTA O‘YNASH</button></div>}
         {started && <div className="knife-board">
-          <div className="knife-wheel" style={{ transform: `rotate(${rotation}deg)` }}>
+          <div ref={wheelRef} className="knife-wheel">
             <div className="wheel-rings" />
             {knives.map((angle, index) => <i key={index} style={{ transform: `rotate(${angle}deg) translateY(-92px)` }}><div className="knife-piece stuck-piece"><span className="knife-blade" /><span className="knife-handle" /></div></i>)}
             <span>◎</span>

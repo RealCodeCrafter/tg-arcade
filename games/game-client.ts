@@ -26,16 +26,26 @@ export const gameErrorMessage = (error: Error) => {
 
 let audio: AudioContext | undefined
 
-export const unlockGameSound = () => {
+const prepareGameSound = () => {
   try {
     const Audio = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (!Audio) return
-    audio ??= new Audio()
+    if (Audio && !audio) audio = new Audio()
+  } catch {
+    return
+  }
+}
+
+export const unlockGameSound = () => {
+  try {
+    prepareGameSound()
+    if (!audio) return
     if (audio.state !== 'running' && audio.state !== 'closed') void audio.resume().catch(() => undefined)
   } catch {
     return
   }
 }
+
+if (typeof window !== 'undefined') window.setTimeout(prepareGameSound, 0)
 
 export const playGameTone = (type: 'stick' | 'hit' | 'slice' | 'bomb' | 'flap') => {
   unlockGameSound()

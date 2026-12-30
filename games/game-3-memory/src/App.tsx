@@ -8,6 +8,15 @@ type Fruit = { id: number; x: number; drift: number; spin: number; duration: num
 const fruitChoices = ['apple', 'orange', 'watermelon'] as const
 const emojis = { apple: '🍎', orange: '🍊', watermelon: '🍉', bomb: '💣' }
 
+const createFruit = (id: number, now: number, elapsed: number, first = false): Fruit => {
+  const kind: Fruit['kind'] = !first && Math.random() < fruitBombChance(elapsed) ? 'bomb' : fruitChoices[Math.floor(Math.random() * fruitChoices.length)]
+  const x = 13 + Math.random() * 74
+  const maxDrift = Math.min(13, x - 6, 94 - x)
+  const drift = (Math.random() < .5 ? -1 : 1) * (3 + Math.random() * (maxDrift - 3))
+  const duration = first ? 2400 : Math.max(1000, 1800 - elapsed * 15)
+  return { id, x, drift, spin: (Math.random() < .5 ? -1 : 1) * (160 + Math.random() * 140), duration, expiresAt: now + duration, kind, emoji: emojis[kind] }
+}
+
 const intersectsFruit = (from: { x: number; y: number }, to: { x: number; y: number }, rect: DOMRect) => {
   const dx = to.x - from.x
   const dy = to.y - from.y
@@ -90,14 +99,7 @@ export default function App() {
         return
       }
       if (now >= nextSpawn.current) {
-        const first = nextId.current === 0
-        const kind: Fruit['kind'] = !first && Math.random() < fruitBombChance(elapsed) ? 'bomb' : fruitChoices[Math.floor(Math.random() * fruitChoices.length)]
-        const x = 13 + Math.random() * 74
-        const maxDrift = Math.min(13, x - 6, 94 - x)
-        const drift = (Math.random() < .5 ? -1 : 1) * (3 + Math.random() * (maxDrift - 3))
-        const duration = first ? 2400 : Math.max(1000, 1800 - elapsed * 15)
-        const fruit = { id: nextId.current++, x, drift, spin: (Math.random() < .5 ? -1 : 1) * (160 + Math.random() * 140), duration, expiresAt: now + duration, kind, emoji: emojis[kind] }
-        remaining.push(fruit)
+        remaining.push(createFruit(nextId.current++, now, elapsed))
         nextSpawn.current = now + fruitSpawnInterval(elapsed)
       }
       if (remaining.length !== liveObjects.current.length) setLiveObjects(remaining)
@@ -153,11 +155,11 @@ export default function App() {
   const start = () => {
     unlockGameSound()
     setSaveStatus(''); setSaveError(false)
-    round.current += 1; running.current = true; startedAt.current = performance.now(); nextSpawn.current = startedAt.current
+    round.current += 1; running.current = true; startedAt.current = performance.now(); nextSpawn.current = startedAt.current + fruitSpawnInterval(0)
     void client.current.start()?.catch(() => undefined)
     scoreRef.current = 0; comboRef.current = 0; nextId.current = 0
     pointerActive.current = false; lastPointer.current = null
-    setLiveObjects([]); setScore(0); setCombo(0); setSliced(null); setFinished(false); setStarted(true)
+    setLiveObjects([createFruit(nextId.current++, startedAt.current, 0, true)]); setScore(0); setCombo(0); setSliced(null); setFinished(false); setStarted(true)
   }
 
   return <main className="fruit-app" onPointerMove={pointerSlice} onPointerDown={pointerSlice}>
@@ -166,8 +168,8 @@ export default function App() {
     <section className="fruit-arena">
       <div className="fruit-grid" />
       {saveError && saveStatus && <div className="game-feedback"><p className="game-save-status error" role="alert">{saveStatus}</p><button className="game-retry" onPointerDown={(event) => event.stopPropagation()} onClick={() => finish(score)}>Ballni qayta saqlash</button></div>}
-      {!started && !finished && <div className="fruit-panel"><div className="fruit-logo">🍉</div><h1>Meva Kes</h1><p>Mevaga tegib yoki barmoqni surib kes. Har meva 1 ball. Bomba tegsa yoki meva o‘tkazib yuborilsa, o‘yin tugaydi.</p><button onClick={(event) => { event.stopPropagation(); start() }}><Play fill="currentColor" /> O‘YNASH</button></div>}
-      {finished && <div className="fruit-panel"><small>{endReason === 'bomb' ? 'BOMBA TEKKIZDI' : 'MEVA O‘TKAZIB YUBORILDI'}</small><h1>{score} ball</h1><p>{endReason === 'bomb' ? 'Bombadan qoch va mevalarni kes!' : 'Mevalarni o‘tkazib yuborma, yana urinib ko‘r.'}</p><button onClick={(event) => { event.stopPropagation(); start() }}><RotateCcw /> QAYTA O‘YNASH</button></div>}
+      {!started && !finished && <div className="fruit-panel"><div className="fruit-logo">🍉</div><h1>Meva Kes</h1><p>Mevaga tegib yoki barmoqni surib kes. Har meva 1 ball. Bomba tegsa yoki meva o‘tkazib yuborilsa, o‘yin tugaydi.</p><button onPointerDown={(event) => { if (event.pointerType === 'mouse' && event.button !== 0) return; event.preventDefault(); event.stopPropagation(); start() }} onClick={(event) => { event.stopPropagation(); if (event.detail === 0) start() }}><Play fill="currentColor" /> O‘YNASH</button></div>}
+      {finished && <div className="fruit-panel"><small>{endReason === 'bomb' ? 'BOMBA TEKKIZDI' : 'MEVA O‘TKAZIB YUBORILDI'}</small><h1>{score} ball</h1><p>{endReason === 'bomb' ? 'Bombadan qoch va mevalarni kes!' : 'Mevalarni o‘tkazib yuborma, yana urinib ko‘r.'}</p><button onPointerDown={(event) => { if (event.pointerType === 'mouse' && event.button !== 0) return; event.preventDefault(); event.stopPropagation(); start() }} onClick={(event) => { event.stopPropagation(); if (event.detail === 0) start() }}><RotateCcw /> QAYTA O‘YNASH</button></div>}
       {started && objects.map((fruit) => <button key={fruit.id} data-id={fruit.id} className={`slice-fruit ${fruit.kind}`} onClick={(event) => { event.stopPropagation(); const arena = event.currentTarget.closest<HTMLElement>('.fruit-arena')?.getBoundingClientRect(); if (arena) slice(fruit, event.clientX - arena.left, event.clientY - arena.top) }} style={{ '--x': `${fruit.x}%`, '--drift': `${fruit.drift}%`, '--spin': `${fruit.spin}deg`, animationDuration: `${fruit.duration}ms` } as React.CSSProperties}><span>{fruit.emoji}</span><i /><i /></button>)}
       {started && <div className="knife-cursor" aria-hidden="true" style={{ left: cursor.x, top: cursor.y }}>🔪</div>}
       {started && sliced && <div className="split-fruit" style={{ left: sliced.x, top: sliced.y }}><span>{sliced.emoji}</span><span>{sliced.emoji}</span></div>}

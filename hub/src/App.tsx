@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react'
-import { motion } from 'framer-motion'
 import {
   Check, CircleDollarSign, Copy, Gamepad2, Home, Share2, Trophy, UserRound, Users, Zap,
 } from 'lucide-react'
@@ -20,6 +19,22 @@ const games: Game[] = [
   { slug: 'tap', title: 'Pichoq Aylana', eyebrow: 'Aniq otish', description: 'Aylanayotgan stolga bo‘sh joyga pichoq ot.', icon: 'knife', accent: '#ff9b40', players: '12.4K', path: import.meta.env.VITE_TAP_URL || 'http://localhost:5174' },
   { slug: 'memory', title: 'Meva Kes', eyebrow: 'Kesish', description: 'Mevalarni barmoq bilan kes, bomba tegmasin.', icon: 'fruit', accent: '#55d99a', players: '6.2K', path: import.meta.env.VITE_MEMORY_URL || 'http://localhost:5176' },
 ]
+
+const warmGames = () => {
+  for (const game of games) {
+    const url = new URL(game.path, window.location.href)
+    if (url.origin === window.location.origin) continue
+    const preconnect = document.createElement('link')
+    preconnect.rel = 'preconnect'
+    preconnect.href = url.origin
+    preconnect.crossOrigin = 'anonymous'
+    document.head.appendChild(preconnect)
+    const prefetch = document.createElement('link')
+    prefetch.rel = 'prefetch'
+    prefetch.href = url.href
+    document.head.appendChild(prefetch)
+  }
+}
 
 declare global {
   interface Window {
@@ -171,7 +186,8 @@ function App() {
     ready()
     const sdk = document.getElementById('telegram-sdk')
     sdk?.addEventListener('load', ready)
-    return () => sdk?.removeEventListener('load', ready)
+    const warm = window.setTimeout(warmGames, 200)
+    return () => { sdk?.removeEventListener('load', ready); window.clearTimeout(warm) }
   }, [])
 
   useEffect(() => {
@@ -325,7 +341,7 @@ function App() {
       )}
 
       {activeTab === 'home' && (
-        <motion.section initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="content">
+        <section className="content">
           <section className="tournament-card">
             <div className="tournament-glow" />
             <div className="tournament-head">
@@ -384,13 +400,10 @@ function App() {
           </section>
 
           <div className="games-grid">
-            {games.map((game, index) => (
-              <motion.button
+            {games.map((game) => (
+              <button
                 key={game.slug}
                 className="game-card"
-                initial={{ opacity: 0, y: 18 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.08 * index }}
                 onClick={() => openGame(game)}
                 style={{ '--accent': game.accent } as React.CSSProperties}
               >
@@ -408,7 +421,7 @@ function App() {
                   <span className="play-button">›</span>
                 </div>
                 <p>{game.description}</p>
-              </motion.button>
+              </button>
             ))}
           </div>
 
@@ -443,11 +456,11 @@ function App() {
               ))}
             </div>
           </section>
-        </motion.section>
+        </section>
       )}
 
       {activeTab === 'rank' && (
-        <motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="content tab-page">
+        <section className="content tab-page">
           <div className="page-title"><Trophy /><div><span>HAFTALIK</span><h1>G‘oliblar</h1></div></div>
           <div className="week-tabs">
             <button className={selectedWinnerWeek === 'current' ? 'active' : ''} onClick={() => setSelectedWinnerWeek('current')}>Joriy hafta</button>
@@ -475,17 +488,17 @@ function App() {
               ))}
             </div>
           )}
-        </motion.section>
+        </section>
       )}
 
       {activeTab === 'friends' && (
-        <motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="content tab-page">
+        <section className="content tab-page">
           <ReferralCard stats={referralStats} bonus={referralBonus} copied={copied} share={share} copy={() => void copy()} error={shareError} manualLink={manualCopy ? referralLink : undefined} />
-        </motion.section>
+        </section>
       )}
 
       {activeTab === 'profile' && (
-        <motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="content tab-page profile-page">
+        <section className="content tab-page profile-page">
           <div className="profile-hero">
             <div className="profile-big-avatar">{(apiUser?.firstName || apiUser?.username || 'P').slice(0, 2).toUpperCase()}</div>
             <h1>{apiUser?.firstName || apiUser?.username || 'O‘yinchi'}</h1>
@@ -497,7 +510,7 @@ function App() {
             <div><strong>{referralStats.verified}</strong><small>Tasdiqlangan do‘st</small></div>
           </div>
           <button className="profile-play" onClick={() => openGame(games[0])}><Gamepad2 /> O‘ynash va ball yig‘ish</button>
-        </motion.section>
+        </section>
       )}
 
       <nav className="bottom-nav">
