@@ -64,15 +64,6 @@ const apiBase = (import.meta.env.VITE_API_URL || (import.meta.env.PROD ? 'https:
 const API_URL = apiBase.endsWith('/api') ? apiBase : `${apiBase}/api`
 let gameNavigation = false
 
-const initialSeconds = () => {
-  const now = new Date()
-  const end = new Date(now)
-  end.setUTCHours(16, 0, 0, 0)
-  end.setUTCDate(end.getUTCDate() + (7 - end.getUTCDay()) % 7)
-  if (end <= now) end.setUTCDate(end.getUTCDate() + 7)
-  return Math.max(0, Math.ceil((end.getTime() - now.getTime()) / 1000))
-}
-
 let telegramReady: Promise<void> | undefined
 const waitForTelegram = () => {
   if (window.Telegram?.WebApp || !document.getElementById('telegram-sdk')) return Promise.resolve()
@@ -180,7 +171,7 @@ function GameCard({ game, onClick }: { game: Game; onClick: () => void }) {
 function App() {
   const telegramWebApp = window.Telegram?.WebApp
   const [activeTab, setActiveTab] = useState<'home' | 'rank' | 'friends' | 'profile'>('home')
-  const [seconds, setSeconds] = useState(initialSeconds)
+  const [seconds, setSeconds] = useState<number | null>(null)
   const [copied, setCopied] = useState(false)
   const [shareError, setShareError] = useState('')
   const [manualCopy, setManualCopy] = useState(false)
@@ -239,6 +230,7 @@ function App() {
 
   useEffect(() => {
     let inFlight = false
+    let refreshRequested = false
     let timer: number | undefined
     let versionTimer: number | undefined
     let controller: AbortController | undefined
@@ -261,12 +253,23 @@ function App() {
       tournamentId.current = id
       return true
     }
+    const applyClock = (clock: { id: string; startsAt: string; endsAt: string }) => {
+      if (!clock?.id || !clock.endsAt || !Number.isFinite(new Date(clock.endsAt).getTime())) return
+      setApiTournament((previous: any) => previous?.id === clock.id ? { ...previous, ...clock } : clock)
+      setSeconds(Math.max(0, Math.ceil((new Date(clock.endsAt).getTime() - Date.now()) / 1000)))
+    }
     const checkVersion = async () => {
-      if (inFlight || document.hidden || gameNavigation || !tournamentId.current) return
+      if (document.hidden || gameNavigation) return
       try {
         const version = await apiFetch('/hub/version')
         if (document.hidden || gameNavigation) return
-        if (changed(version.id)) await load()
+        const hadTournament = Boolean(tournamentId.current)
+        const isNew = changed(version.id)
+        applyClock(version)
+        if (isNew && hadTournament) {
+          if (inFlight) refreshRequested = true
+          else void load()
+        }
       } catch { /* The full state refresh remains available if version polling is unavailable. */ }
     }
     const load = async () => {
@@ -279,6 +282,7 @@ function App() {
         })
         if (document.hidden || gameNavigation) return
         changed(state.tournament.id)
+        applyClock(state.tournament)
         setReferralCode(state.user.id); setApiUser(state.user)
         setApiTournament(state.tournament); setApiLeaderboard(state.leaderboard); setWinnerWeeks(state.winners)
         setReferralStats({ invited: state.referral.invited ?? 0, verified: state.referral.verifiedInvites ?? 0 })
@@ -287,10 +291,13 @@ function App() {
       } catch {
         if (!request.signal.aborted && !document.hidden && !gameNavigation) setApiError('Ma’lumotlar yuklanmadi. Backend va PostgreSQL ishlayotganini tekshiring.')
       } finally {
-        if (controller === request) inFlight = false
+        if (controller === request) {
+          inFlight = false
+          if (refreshRequested && !document.hidden && !gameNavigation) { refreshRequested = false; void load() }
+        }
       }
     }
-    const onFocus = () => { if (!document.hidden && !gameNavigation) { start(); void load() } }
+    const onFocus = () => { if (!document.hidden && !gameNavigation) { start(); void checkVersion(); void load() } }
     const onVisibility = () => {
       if (document.hidden) { stop(); controller?.abort(); inFlight = false }
       else onFocus()
@@ -298,7 +305,7 @@ function App() {
     const onPageHide = () => { stop(); controller?.abort(); inFlight = false }
     const onPageShow = () => { gameNavigation = false; onFocus() }
     gameNavigation = false
-    start(); void load()
+    start(); void checkVersion(); void load()
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('pagehide', onPageHide)
@@ -314,20 +321,20 @@ function App() {
 
   useEffect(() => {
     if (!apiTournament?.endsAt) return
-    const remaining = Math.max(0, Math.floor((new Date(apiTournament.endsAt).getTime() - Date.now()) / 1000))
+    const remaining = Math.max(0, Math.ceil((new Date(apiTournament.endsAt).getTime() - Date.now()) / 1000))
     setSeconds(remaining)
   }, [apiTournament])
 
   useEffect(() => {
+    if (!apiTournament?.endsAt) return
     const timer = window.setInterval(() => {
-      setSeconds(apiTournament?.endsAt
-        ? Math.max(0, Math.ceil((new Date(apiTournament.endsAt).getTime() - Date.now()) / 1000))
-        : initialSeconds())
+      setSeconds(Math.max(0, Math.ceil((new Date(apiTournament.endsAt).getTime() - Date.now()) / 1000)))
     }, 1000)
     return () => window.clearInterval(timer)
   }, [apiTournament?.endsAt])
 
   const countdown = useMemo(() => {
+    if (seconds === null) return ['--', '--', '--', '--']
     const days = Math.floor(seconds / 86400)
     const hours = Math.floor((seconds % 86400) / 3600)
     const minutes = Math.floor((seconds % 3600) / 60)
