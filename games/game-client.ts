@@ -3,13 +3,15 @@ import './game-status.css'
 type GameSlug = 'tap' | 'dodge' | 'memory'
 type Session = { id: string }
 type Result = { accepted: boolean; scoreAdded: number; alreadySaved?: boolean }
-type RewardResult = { rewarded: boolean; pending?: boolean; bonus?: number; totalScore?: number }
+type RewardResult = { rewarded: boolean; pending?: boolean; bonus?: number; totalScore?: number; reason?: string }
 const PRODUCTION_API = 'https://tg-arcade-production.up.railway.app'
 
 type AdResult = { done?: boolean; error?: boolean; description?: string }
 type AdController = { show: () => Promise<AdResult>; addEventListener?: (event: string, callback: () => void) => void; removeEventListener?: (event: string, callback: () => void) => void }
 type Adsgram = { init: (options: { blockId: string; debug?: boolean }) => AdController }
 let adsReady: Promise<Adsgram> | undefined
+let adBusy = false
+let adController: AdController | undefined
 
 class AdError extends Error {}
 
@@ -32,39 +34,65 @@ export const showRewardedAd = () => {
   return adsReady.then(async (sdk) => {
     const blockId = import.meta.env.VITE_ADSGRAM_BLOCK_ID || '69036'
     const debug = import.meta.env.VITE_ADSGRAM_DEBUG === 'true' || import.meta.env.DEV
-    const controller = sdk.init({ blockId, debug })
+    const controller = adController ?? sdk.init({ blockId, debug })
+    adController = controller
     return new Promise<boolean>((resolve, reject) => {
       let settled = false
+      let started = false
+      let skipTimer: number | undefined
       const rejectAd = (message: string) => reject(new AdError(message))
+      const cleanup = () => {
+        clearTimeout(timer)
+        if (skipTimer !== undefined) clearTimeout(skipTimer)
+        controller.removeEventListener?.('onReward', onReward)
+        controller.removeEventListener?.('onComplete', onReward)
+        controller.removeEventListener?.('onStart', onStart)
+        controller.removeEventListener?.('onSkip', onSkip)
+        controller.removeEventListener?.('onError', onError)
+        controller.removeEventListener?.('onBannerNotFound', onError)
+        controller.removeEventListener?.('onNotSuitable', onError)
+      }
       const finish = (done: boolean) => {
         if (settled) return
         settled = true
-        clearTimeout(timer)
-        controller.removeEventListener?.('onReward', onReward)
-        controller.removeEventListener?.('onSkip', onSkip)
-        controller.removeEventListener?.('onError', onSkip)
-        controller.removeEventListener?.('onBannerNotFound', onSkip)
+        cleanup()
         resolve(done)
       }
       const onReward = () => finish(true)
-      const onSkip = () => finish(false)
+      const onStart = () => { started = true }
+      const onSkip = () => {
+        if (settled) return
+        if (skipTimer !== undefined) return
+        skipTimer = window.setTimeout(() => finish(false), 350)
+      }
+      const onError = () => {
+        if (settled) return
+        if (started) { onSkip(); return }
+        settled = true
+        cleanup()
+        rejectAd('Reklama yuklanmadi. Qayta urinib ko‘ring.')
+      }
       const timer = window.setTimeout(() => finish(false), 60000)
       controller.addEventListener?.('onReward', onReward)
+      controller.addEventListener?.('onComplete', onReward)
+      controller.addEventListener?.('onStart', onStart)
       controller.addEventListener?.('onSkip', onSkip)
-      controller.addEventListener?.('onError', onSkip)
-      controller.addEventListener?.('onBannerNotFound', onSkip)
+      controller.addEventListener?.('onError', onError)
+      controller.addEventListener?.('onBannerNotFound', onError)
+      controller.addEventListener?.('onNotSuitable', onError)
       try {
-        Promise.resolve(controller.show()).then((result) => finish(Boolean(result?.done && !result.error)), (error: AdResult | Error) => {
+        Promise.resolve(controller.show()).then((result) => {
+          if (result?.done && !result.error) finish(true)
+          else if (result?.error) onError()
+          else onSkip()
+        }, (error: AdResult | Error) => {
           if (error && 'error' in error && error.error && error.description) {
             if (settled) return
             settled = true
-            clearTimeout(timer)
-            controller.removeEventListener?.('onReward', onReward)
-            controller.removeEventListener?.('onSkip', onSkip)
-            controller.removeEventListener?.('onError', onSkip)
-            controller.removeEventListener?.('onBannerNotFound', onSkip)
+            cleanup()
             rejectAd(error.description)
-          } else finish(false)
+          } else if (error && 'done' in error && error.done) finish(true)
+          else onSkip()
         })
       } catch { finish(false) }
     })
@@ -346,15 +374,19 @@ export function gameClient(slug: GameSlug) {
     if (score <= 0) return { rewarded: false }
     const current = round
     if (!current) return { rewarded: false }
-    const ad = showRewardedAd()
+    if (adBusy) return { rewarded: false, pending: true }
+    adBusy = true
     void finish(score).catch(() => undefined)
-    if (!await ad) return { rewarded: false }
+    let watched = false
+    try { watched = await showRewardedAd() }
+    finally { adBusy = false }
+    if (!watched) return { rewarded: false, reason: 'ad-not-completed' }
     onWatched?.()
     const session = current.session ?? await Promise.race([
       current.promise,
       new Promise<undefined>((resolve) => window.setTimeout(() => resolve(undefined), 8000)),
     ])
-    if (!session) throw new Error('Serverga ulanish kechikdi. Qayta urinib ko‘ring.')
+    if (!session) return { rewarded: false, pending: true, reason: 'session-pending' }
     current.duration ??= Math.max(0, Math.round(performance.now() - current.startTime))
     for (let attempt = 0; attempt < 15; attempt += 1) {
       let claim: RewardResult

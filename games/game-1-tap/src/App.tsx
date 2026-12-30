@@ -48,7 +48,7 @@ export default function App() {
         setRewardedScore(total); setBest((value) => { const next = Math.max(value, total); localStorage.setItem('knife-best', String(next)); return next })
         setRewardStatus('10x ball qo‘shildi!'); setCelebration(true)
       }
-      else setRewardStatus(result.pending ? 'Reklama tasdiqlanmoqda. Birozdan keyin qayta urinib ko‘ring.' : 'Reklama tugamadi. Oddiy ballingiz saqlandi.')
+      else setRewardStatus(result.pending ? 'Ball tasdiqlanmoqda. Qayta urinib ko‘ring.' : 'Reklama to‘liq ko‘rilmadi. Oddiy ballingiz saqlandi.')
     } catch (error) {
       if (token === round.current) setRewardStatus(rewardErrorMessage(error))
     } finally { if (token === round.current) setRewardBusy(false) }
