@@ -1,9 +1,11 @@
 import { Body, Controller, Get, Headers, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ArcadeService } from './arcade.service';
 import { Public, TelegramAuthGuard } from './telegram-auth.guard';
+import { ApiRateLimitGuard } from './rate-limit.guard';
+import type { GameActionLog } from './game-proof';
 
 @Controller('api')
-@UseGuards(TelegramAuthGuard)
+@UseGuards(TelegramAuthGuard, ApiRateLimitGuard)
 export class ArcadeController {
   constructor(private readonly arcade: ArcadeService) {}
 
@@ -16,6 +18,17 @@ export class ArcadeController {
   @Post('auth')
   auth(@Req() req: any, @Body() body: { startParam?: string }) {
     return this.arcade.authenticate(req.telegramUser, body.startParam);
+  }
+
+  @Post('hub/state')
+  hubState(@Req() req: any, @Body() body: { startParam?: string }) {
+    return this.arcade.hubState(req.telegramUser, body.startParam);
+  }
+
+  @Get('hub/version')
+  @Public()
+  hubVersion() {
+    return this.arcade.hubVersion();
   }
 
   @Get('tournament')
@@ -44,7 +57,7 @@ export class ArcadeController {
   @Post('games/:slug/finish')
   finish(
     @Req() req: any,
-    @Body() body: { sessionId: string; score: number; durationMs: number; actionsCount: number; adWatched?: boolean },
+    @Body() body: { sessionId: string; score: number; durationMs: number; actionsCount: number; adWatched?: boolean; actions?: GameActionLog[]; proof?: string },
     @Param('slug') slug: string,
   ) {
     return this.arcade.finishGame(req.telegramUser, body, slug);
@@ -56,7 +69,7 @@ export class ArcadeController {
   }
 
   @Post('ads/reward')
-  reward(@Req() req: any, @Body() body: { sessionId: string; provider?: string; done?: boolean; score?: number; durationMs?: number; actionsCount?: number }) {
+  reward(@Req() req: any, @Body() body: { sessionId: string; provider?: string; done?: boolean; score?: number; durationMs?: number; actionsCount?: number; actions?: GameActionLog[]; proof?: string }) {
     return this.arcade.rewardAd(req.telegramUser, body);
   }
 

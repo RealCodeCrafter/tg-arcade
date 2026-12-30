@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check, CircleDollarSign, Copy, Gamepad2, Home, Share2, Trophy, UserRound, Users, Zap,
 } from 'lucide-react'
@@ -14,6 +14,8 @@ type Game = {
   players: string
   path: string
 }
+
+type HubUser = { id: string; weeklyScore?: number; rank?: number; firstName?: string; username?: string }
 
 const games: Game[] = [
   { slug: 'tap', title: 'Pichoq Aylana', eyebrow: 'Aniq otish', description: 'Aylanayotgan stolga bo‘sh joyga pichoq ot.', icon: 'knife', accent: '#ff9b40', players: '12.4K', path: import.meta.env.VITE_TAP_URL || 'http://localhost:5174' },
@@ -60,6 +62,7 @@ declare global {
 
 const apiBase = (import.meta.env.VITE_API_URL || (import.meta.env.PROD ? 'https://tg-arcade-production.up.railway.app' : 'http://localhost:3000')).replace(/\/+$/, '')
 const API_URL = apiBase.endsWith('/api') ? apiBase : `${apiBase}/api`
+let gameNavigation = false
 
 const initialSeconds = () => {
   const now = new Date()
@@ -85,7 +88,7 @@ const waitForTelegram = () => {
 }
 
 const apiFetch = async (path: string, options: RequestInit = {}) => {
-  if (!['/health', '/tournament', '/leaderboard', '/winners'].includes(path)) await waitForTelegram()
+  if (!['/health', '/tournament', '/leaderboard', '/winners', '/hub/version'].includes(path)) await waitForTelegram()
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
     headers: {
@@ -167,15 +170,17 @@ function App() {
   const [manualCopy, setManualCopy] = useState(false)
   const [apiLeaderboard, setApiLeaderboard] = useState<any[]>([])
   const [apiTournament, setApiTournament] = useState<any>(null)
-  const [apiUser, setApiUser] = useState<any>(null)
+  const [apiUser, setApiUser] = useState<HubUser | null>(null)
   const [winnerWeeks, setWinnerWeeks] = useState<any[]>([])
   const [selectedWinnerWeek, setSelectedWinnerWeek] = useState('current')
   const [dismissedRollover, setDismissedRollover] = useState(() => localStorage.getItem('rollover-dismissed') ?? '')
   const [referralCode, setReferralCode] = useState('')
   const [referralLink, setReferralLink] = useState('')
   const [referralStats, setReferralStats] = useState({ invited: 0, verified: 0 })
-  const [referralBonus, setReferralBonus] = useState(100)
+  const [referralBonus, setReferralBonus] = useState(1000)
   const [apiError, setApiError] = useState('')
+  const [restartNotice, setRestartNotice] = useState(false)
+  const tournamentId = useRef('')
   const displayLeaderboard = apiLeaderboard.length
     ? apiLeaderboard.map((player, index) => ({
         rank: player.rank ?? index + 1,
@@ -188,9 +193,9 @@ function App() {
   const topLeaders = [emptyLeader, emptyLeader, emptyLeader]
   const podiumLeaders = [topLeaders[1] ?? emptyLeader, topLeaders[0] ?? emptyLeader, topLeaders[2] ?? emptyLeader]
   const personalScore = apiUser?.weeklyScore ?? 0
-  const apiPersonalRank = apiUser?.id && apiLeaderboard.length
+  const apiPersonalRank = apiUser?.rank ?? (apiUser?.id && apiLeaderboard.length
     ? apiLeaderboard.findIndex((player) => player.id === apiUser.id) + 1
-    : -1
+    : -1)
   const personalRank = apiPersonalRank > 0 ? apiPersonalRank : '—'
 
   useEffect(() => {
@@ -204,36 +209,78 @@ function App() {
 
   useEffect(() => {
     let inFlight = false
-    const load = async () => {
-      if (inFlight) return
-      inFlight = true
-      try {
-        const auth = apiFetch('/auth', {
-          method: 'POST', body: JSON.stringify({ startParam: window.Telegram?.WebApp?.initDataUnsafe?.start_param }),
-        }).then((user) => { setReferralCode(user.id); setApiUser(user) })
-        const tour = apiFetch('/tournament').then(setApiTournament)
-        const board = apiFetch('/leaderboard').then(setApiLeaderboard)
-        const referral = auth.then(() => apiFetch('/referral')).then((result) => {
-          setReferralStats({ invited: result.invites?.length ?? 0, verified: result.verifiedInvites ?? 0 })
-          setReferralBonus(result.bonus ?? 100)
-          setReferralLink(result.link)
-        })
-        const weeks = apiFetch('/winners').then(setWinnerWeeks)
-        const results = await Promise.allSettled([auth, tour, board, referral, weeks])
-        if (results[0].status === 'rejected' || results[1].status === 'rejected') throw new Error('Hub data unavailable')
-        setApiError('')
-      } catch {
-        setApiError('Ma’lumotlar yuklanmadi. Backend va PostgreSQL ishlayotganini tekshiring.')
-      } finally {
-        inFlight = false
+    let timer: number | undefined
+    let versionTimer: number | undefined
+    let controller: AbortController | undefined
+    const stop = () => {
+      if (timer !== undefined) window.clearInterval(timer); timer = undefined
+      if (versionTimer !== undefined) window.clearInterval(versionTimer); versionTimer = undefined
+    }
+    const start = () => {
+      if (timer === undefined && !document.hidden && !gameNavigation) {
+        timer = window.setInterval(() => void load(), 60000)
+        versionTimer = window.setInterval(() => void checkVersion(), 15000)
       }
     }
-    void load()
-    const refresh = window.setInterval(() => { if (!document.hidden) void load() }, 15000)
-    const onFocus = () => void load()
+    const changed = (id: string) => {
+      if (!id || tournamentId.current === id) return false
+      if (tournamentId.current) {
+        setApiLeaderboard([]); setApiUser((user) => user ? { ...user, weeklyScore: 0, rank: 0 } : user)
+        setSelectedWinnerWeek('current'); setRestartNotice(true)
+      }
+      tournamentId.current = id
+      return true
+    }
+    const checkVersion = async () => {
+      if (inFlight || document.hidden || gameNavigation || !tournamentId.current) return
+      try {
+        const version = await apiFetch('/hub/version')
+        if (document.hidden || gameNavigation) return
+        if (changed(version.id)) await load()
+      } catch { /* The full state refresh remains available if version polling is unavailable. */ }
+    }
+    const load = async () => {
+      if (inFlight || document.hidden || gameNavigation) return
+      inFlight = true
+      const request = controller = new AbortController()
+      try {
+        const state = await apiFetch('/hub/state', {
+          method: 'POST', signal: request.signal, body: JSON.stringify({ startParam: window.Telegram?.WebApp?.initDataUnsafe?.start_param }),
+        })
+        if (document.hidden || gameNavigation) return
+        changed(state.tournament.id)
+        setReferralCode(state.user.id); setApiUser(state.user)
+        setApiTournament(state.tournament); setApiLeaderboard(state.leaderboard); setWinnerWeeks(state.winners)
+        setReferralStats({ invited: state.referral.invited ?? 0, verified: state.referral.verifiedInvites ?? 0 })
+        setReferralBonus(state.referral.bonus ?? 1000); setReferralLink(state.referral.link)
+        setApiError('')
+      } catch {
+        if (!request.signal.aborted && !document.hidden && !gameNavigation) setApiError('Ma’lumotlar yuklanmadi. Backend va PostgreSQL ishlayotganini tekshiring.')
+      } finally {
+        if (controller === request) inFlight = false
+      }
+    }
+    const onFocus = () => { if (!document.hidden && !gameNavigation) { start(); void load() } }
+    const onVisibility = () => {
+      if (document.hidden) { stop(); controller?.abort(); inFlight = false }
+      else onFocus()
+    }
+    const onPageHide = () => { stop(); controller?.abort(); inFlight = false }
+    const onPageShow = () => { gameNavigation = false; onFocus() }
+    gameNavigation = false
+    start(); void load()
     window.addEventListener('focus', onFocus)
-    return () => { window.clearInterval(refresh); window.removeEventListener('focus', onFocus) }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pagehide', onPageHide)
+    window.addEventListener('pageshow', onPageShow)
+    return () => { stop(); controller?.abort(); window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onVisibility); window.removeEventListener('pagehide', onPageHide); window.removeEventListener('pageshow', onPageShow) }
   }, [])
+
+  useEffect(() => {
+    if (!restartNotice) return
+    const timer = window.setTimeout(() => setRestartNotice(false), 7000)
+    return () => window.clearTimeout(timer)
+  }, [restartNotice])
 
   useEffect(() => {
     if (!apiTournament?.endsAt) return
@@ -310,6 +357,8 @@ function App() {
   }
 
   const openGame = (game: Game) => {
+    gameNavigation = true
+    window.dispatchEvent(new Event('pagehide'))
     telegramWebApp?.HapticFeedback?.impactOccurred('medium')
     const url = new URL(game.path, window.location.href)
     const webApp = window.Telegram?.WebApp
@@ -346,6 +395,7 @@ function App() {
           <span className="avatar">V</span>
         </button>
       </header>
+      {restartNotice && <div className="restart-notice" role="status">Yangi hafta boshlandi! Barcha haftalik ballar 0 dan.</div>}
 
       {showRolloverNotice && (
         <div className="rollover-overlay">
@@ -473,7 +523,7 @@ function App() {
             </div>
             <div className="leader-list">
               {displayLeaderboard.length === 0 && <div className="empty-ranking">Hozircha joriy haftada ball yig‘gan o‘yinchi yo‘q.</div>}
-              {displayLeaderboard.slice(0, 4).map((player) => (
+              {displayLeaderboard.slice(0, 10).map((player) => (
                 <div className="leader-row" key={player.rank}>
                   <span className={`rank rank-${player.rank}`}>{player.rank}</span>
                   <span className="rank-avatar">{player.avatar}</span>

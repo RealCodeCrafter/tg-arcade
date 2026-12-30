@@ -1,7 +1,8 @@
 import './game-status.css'
+import { fruitKind, proofPayload, type GameActionLog } from '../server/src/game-proof'
 
 type GameSlug = 'tap' | 'dodge' | 'memory'
-type Session = { id: string }
+type Session = { id: string; actionToken?: string; kinds?: string[] }
 type Result = { accepted: boolean; scoreAdded: number; alreadySaved?: boolean }
 type RewardResult = { rewarded: boolean; pending?: boolean; bonus?: number; totalScore?: number; reason?: string }
 const PRODUCTION_API = 'https://tg-arcade-production.up.railway.app'
@@ -241,7 +242,7 @@ class RequestError extends Error {
 }
 
 const transient = (error: unknown) => !(error instanceof RequestError) || error.status >= 500 || error.status === 429
-type PendingScore = { sessionId: string; score: number; durationMs: number; actionsCount: number }
+type PendingScore = { sessionId: string; score: number; durationMs: number; actionsCount: number; actions: GameActionLog[]; proof: string }
 
 async function request(path: string, body?: object, attempt = 0): Promise<any> {
   if (!getInitData()) await waitForTelegram()
@@ -280,7 +281,7 @@ async function request(path: string, body?: object, attempt = 0): Promise<any> {
 
 export function gameClient(slug: GameSlug) {
   let userId: string | null = null
-  type Round = { session?: Session; promise?: Promise<Session>; finished?: Promise<Result | undefined>; startTime: number; actions: number; duration?: number; submitting: boolean; watched?: boolean; reward?: Promise<RewardResult>; claimed?: RewardResult }
+  type Round = { session?: Session; promise?: Promise<Session>; finished?: Promise<Result | undefined>; startTime: number; actions: GameActionLog[]; duration?: number; submitting: boolean; watched?: boolean; reward?: Promise<RewardResult>; claimed?: RewardResult; actionToken?: string; kinds?: string[]; kindsOffset?: number; payload?: Promise<PendingScore> }
   let round: Round | undefined
   const storageKey = `arcade-pending-scores-${slug}`
   const pending = new Map<string, PendingScore>()
@@ -327,12 +328,15 @@ export function gameClient(slug: GameSlug) {
         userId = auth.id
         current.session = await request(`/games/${slug}/start`, { userId }) as Session
       }
+      current.actionToken = current.session.actionToken
+      current.kinds = current.session.kinds
+      current.kindsOffset = 0
       return current.session
     })()
   }
   const start = () => {
     startRetries()
-    const current: Round = { startTime: performance.now(), actions: 0, submitting: false }
+    const current: Round = { startTime: performance.now(), actions: [], submitting: false }
     round = current
     current.promise = initialize(current)
     return current.promise
@@ -341,13 +345,15 @@ export function gameClient(slug: GameSlug) {
     const session = current.session ?? await current.promise
     if (!session) return { rewarded: false, pending: true }
     current.duration ??= Math.max(0, Math.round(performance.now() - current.startTime))
-    const job = { sessionId: session.id, provider: 'adsgram', done: true, score, durationMs: current.duration, actionsCount: current.actions }
+    const payload = await gamePayload(current, score)
+    const job = { ...payload, provider: 'adsgram', done: true }
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         const result = await request('/ads/reward', job) as RewardResult
         reportAd(result.rewarded ? 'bonus saved' : 'bonus pending')
         if (result.rewarded) current.claimed = result
-        return result
+        if (result.rewarded || !result.pending || attempt === 2) return result
+        await new Promise((resolve) => window.setTimeout(resolve, 2000))
       } catch (error) {
         reportAd(error instanceof RequestError ? `bonus API ${error.status}` : 'bonus network error')
         if (!transient(error) || attempt === 2) throw error
@@ -356,14 +362,37 @@ export function gameClient(slug: GameSlug) {
     }
     return { rewarded: false, pending: true }
   }
-  const action = () => { if (round) round.actions += 1 }
+  const action = (kind: string, angle?: number) => {
+    const current = round
+    if (!current) return Promise.resolve()
+    current.actions.push({ kind, elapsedMs: Math.max(0, Math.round(performance.now() - current.startTime)), ...(angle !== undefined ? { angle } : {}) })
+    return Promise.resolve()
+  }
+  const kind = (index: number) => {
+    const current = round
+    if (index === 0) return 'apple'
+    if (current?.actionToken) return fruitKind(current.actionToken, index)
+    return undefined
+  }
+  const gamePayload = (current: Round, score: number): Promise<PendingScore> => {
+    if (current.payload) return current.payload
+    current.payload = (async () => {
+      const session = current.session ?? await current.promise
+      if (!session?.actionToken) throw new Error('O‘yin sessiyasi tayyor emas.')
+      if (!crypto.subtle) throw new Error('O‘yin himoyasi uchun HTTPS kerak.')
+      const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(session.actionToken), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+      const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(proofPayload(session.id, current.actions)))
+      const proof = Array.from(new Uint8Array(signature), (value) => value.toString(16).padStart(2, '0')).join('')
+      return { sessionId: session.id, score, durationMs: current.duration ?? Math.max(0, Math.round(performance.now() - current.startTime)), actionsCount: current.actions.length, actions: current.actions, proof }
+    })()
+    void current.payload.catch(() => { current.payload = undefined })
+    return current.payload
+  }
   const save = async (score: number) => {
     const current = round
     if (!current || current.submitting || (!current.session && !current.promise)) return
-    if (score === 0) return { accepted: true, scoreAdded: 0 }
     current.submitting = true
     current.duration ??= Math.max(0, Math.round(performance.now() - current.startTime))
-    const actions = current.actions
     try {
       let session = current.session
       if (!session && current.promise) {
@@ -378,7 +407,7 @@ export function gameClient(slug: GameSlug) {
         }
       }
       if (!session) return
-      const job = { sessionId: session.id, score, durationMs: current.duration, actionsCount: actions }
+      const job = await gamePayload(current, score)
       for (;;) {
         try {
           const result = await request(`/games/${slug}/finish`, job) as Result
@@ -440,5 +469,5 @@ export function gameClient(slug: GameSlug) {
     }, () => { current.reward = undefined })
     return task
   }
-  return { start, action, finish, reward }
+  return { start, action, finish, reward, kind }
 }

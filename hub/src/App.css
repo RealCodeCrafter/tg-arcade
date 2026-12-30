@@ -131,6 +131,7 @@
 .invite-copy .referral-manual-link { grid-column:1 / -1;margin-top:0; }
 .invite-copy [role=alert],.invite-hero [role=alert] { margin-top:8px;color:#ffd88e; }
 .api-error { margin-top:12px;border-radius:12px;padding:10px;color:#ffc4cc;background:rgba(225,74,96,.10);border:1px solid rgba(225,74,96,.18);font-size:10px; }
+.restart-notice { position:fixed;z-index:90;top:76px;left:50%;transform:translateX(-50%);width:min(92%,440px);padding:13px 16px;border-radius:14px;border:1px solid rgba(89,210,149,.4);background:#17372b;color:#a5f0cb;font-size:12px;font-weight:800;text-align:center;box-shadow:0 12px 35px rgba(0,0,0,.35); }
 .rollover-overlay { position:fixed;z-index:100;inset:0;padding:22px;display:grid;place-items:center;background:rgba(3,5,9,.78);backdrop-filter:blur(14px); }
 .rollover-modal { width:min(390px,100%);border-radius:28px;padding:30px 24px 24px;text-align:center;background:radial-gradient(circle at 50% 0%,rgba(255,204,69,.18),transparent 45%),linear-gradient(145deg,#201b10,#0d1019 62%,#17120b);border:1px solid rgba(255,213,94,.22);box-shadow:0 26px 80px rgba(0,0,0,.62),inset 0 1px rgba(255,255,255,.08); }
 .rollover-trophy { width:78px;height:78px;margin:0 auto 15px;border-radius:25px;display:grid;place-items:center;font-size:43px;background:linear-gradient(145deg,#ffe37b,#dca12b);box-shadow:0 16px 38px rgba(238,174,39,.28); }

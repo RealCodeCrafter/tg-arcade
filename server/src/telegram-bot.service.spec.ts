@@ -160,12 +160,25 @@ describe('Telegram bot buttons', () => {
 
   it('asks for confirmation before restarting a tournament', async () => {
     const adminRestart = jest.fn().mockResolvedValue({});
-    const service = new TelegramBotService({ adminRestart } as unknown as ArcadeService);
+    const currentTournament = jest.fn().mockResolvedValue({ id: 'current' });
+    const service = new TelegramBotService({ adminRestart, currentTournament } as unknown as ArcadeService);
     await service.onModuleInit();
     const callback = mockBot.action.mock.calls[0][1];
     const context = { from: { id: 5661241603 }, match: ['admin:restart', 'restart'], answerCbQuery: jest.fn(), editMessageText: jest.fn() };
     await callback(context);
     expect(adminRestart).not.toHaveBeenCalled();
-    expect(context.editMessageText.mock.calls[0][1].reply_markup.inline_keyboard[0][0].callback_data).toBe('admin:restartconfirm');
+    expect(context.editMessageText.mock.calls[0][1].reply_markup.inline_keyboard[0][0].callback_data).toBe('admin:restartconfirm:current');
+  });
+
+  it('passes the confirmed tournament ID and reports a successful restart', async () => {
+    const adminRestart = jest.fn().mockResolvedValue({ id: 'new' });
+    const adminOverview = jest.fn().mockResolvedValue({ tournament: { id: 'new', startsAt: new Date(), endsAt: new Date() }, users: 0, players: 0, scored: 0, rounds: 0, points: 0 });
+    const service = new TelegramBotService({ adminRestart, adminOverview } as unknown as ArcadeService);
+    await service.onModuleInit();
+    const callback = mockBot.action.mock.calls[0][1];
+    const context = { from: { id: 5661241603 }, match: ['admin:restartconfirm:current', 'restartconfirm:current'], answerCbQuery: jest.fn(), editMessageText: jest.fn() };
+    await callback(context);
+    expect(adminRestart).toHaveBeenCalledWith(5661241603, 'current');
+    expect(context.answerCbQuery).toHaveBeenCalledWith('Yangi turnir boshlandi. Ballar 0 dan!', { show_alert: true });
   });
 });

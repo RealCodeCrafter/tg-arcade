@@ -8,8 +8,8 @@ type Fruit = { id: number; x: number; drift: number; spin: number; duration: num
 const fruitChoices = ['apple', 'orange', 'watermelon'] as const
 const emojis = { apple: '🍎', orange: '🍊', watermelon: '🍉', bomb: '💣' }
 
-const createFruit = (id: number, now: number, elapsed: number, first = false): Fruit => {
-  const kind: Fruit['kind'] = !first && Math.random() < fruitBombChance(elapsed) ? 'bomb' : fruitChoices[Math.floor(Math.random() * fruitChoices.length)]
+const createFruit = (id: number, now: number, elapsed: number, first = false, expectedKind?: string): Fruit => {
+  const kind: Fruit['kind'] = !first && Math.random() < fruitBombChance(elapsed) ? 'bomb' : fruitChoices.find((value) => value === expectedKind) ?? 'apple'
   const x = 13 + Math.random() * 74
   const maxDrift = Math.min(13, x - 6, 94 - x)
   const drift = (Math.random() < .5 ? -1 : 1) * (3 + Math.random() * (maxDrift - 3))
@@ -136,7 +136,9 @@ export default function App() {
         return
       }
       if (now >= nextSpawn.current) {
-        remaining.push(createFruit(nextId.current++, now, elapsed))
+        const expected = client.current.kind(scoreRef.current)
+        if (!expected) return
+        remaining.push(createFruit(nextId.current++, now, elapsed, false, expected))
         nextSpawn.current = now + fruitSpawnInterval(elapsed)
       }
       if (remaining.length !== liveObjects.current.length) setLiveObjects(remaining)
@@ -146,13 +148,13 @@ export default function App() {
 
   const slice = (fruit: Fruit, x: number, y: number) => {
     if (!running.current || !liveObjects.current.some((item) => item.id === fruit.id)) return
-    client.current.action()
     setLiveObjects(liveObjects.current.filter((item) => item.id !== fruit.id))
     if (fruit.kind === 'bomb') {
       playGameTone('bomb')
       endGame('bomb')
       return
     }
+    void client.current.action(fruit.kind)?.catch(() => undefined)
     setSliced({ x, y, emoji: fruit.emoji })
     window.setTimeout(() => setSliced(null), 320)
     comboRef.current += 1
@@ -197,7 +199,7 @@ export default function App() {
     void client.current.start()?.catch(() => undefined)
     scoreRef.current = 0; comboRef.current = 0; nextId.current = 0
     pointerActive.current = false; lastPointer.current = null
-    setLiveObjects([createFruit(nextId.current++, startedAt.current, 0, true)]); setScore(0); setCombo(0); setSliced(null); setFinished(false); setStarted(true)
+    setLiveObjects([createFruit(nextId.current++, startedAt.current, 0, true, 'apple')]); setScore(0); setCombo(0); setSliced(null); setFinished(false); setStarted(true)
   }
 
   return <main className="fruit-app" onPointerMove={pointerSlice} onPointerDown={pointerSlice}>

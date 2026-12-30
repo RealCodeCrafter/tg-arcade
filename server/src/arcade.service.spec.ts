@@ -1,9 +1,20 @@
 import { ArcadeService } from './arcade.service';
 import { PrismaService } from './prisma.service';
+import { createHmac } from 'node:crypto';
+import { fruitKind, proofPayload } from './game-proof';
 
 describe('ArcadeService weekly tournament', () => {
   const now = new Date('2026-12-29T18:00:00.000Z');
   const current = { id: 'current', title: 'O‘yna Pul Top', startsAt: new Date('2026-12-27T16:00:00Z'), endsAt: new Date('2027-01-03T16:00:00Z'), status: 'active' };
+  const signed = (sessionId: string, score: number, durationMs: number, slug = 'tap', spacing = 160) => {
+    const token = createHmac('sha256', 'secret').update('0').digest('hex');
+    const actions = Array.from({ length: score }, (_, index) => ({
+      kind: slug === 'tap' ? 'knife' : slug === 'memory' ? fruitKind(token, index) : 'pipe',
+      elapsedMs: index * spacing,
+      ...(slug === 'tap' ? { angle: index * 15 } : {}),
+    }));
+    return { sessionId, score, durationMs, actionsCount: score, actions, proof: createHmac('sha256', token).update(proofPayload(sessionId, actions)).digest('hex') };
+  };
   const setup = () => {
     const tx = {
       $executeRaw: jest.fn().mockResolvedValue(1),
@@ -13,14 +24,16 @@ describe('ArcadeService weekly tournament', () => {
       gameSession: { findUnique: jest.fn().mockResolvedValue({ id: 'session', endedAt: null }), update: jest.fn(), count: jest.fn().mockResolvedValue(0) },
       user: { update: jest.fn() },
       adRewardReceipt: { findUnique: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      gameAction: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null), create: jest.fn() },
     };
     const prisma = Object.assign(new PrismaService(), {
       $transaction: jest.fn((callback: (transaction: typeof tx) => unknown) => typeof callback === 'function' ? callback(tx) : Promise.resolve(callback)),
       tournament: { findFirst: jest.fn().mockResolvedValue(null) },
-      weeklyScore: { findMany: jest.fn(), findUnique: jest.fn() },
-      user: { findUnique: jest.fn(), update: jest.fn(), upsert: jest.fn() },
+      weeklyScore: { findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn(), count: jest.fn().mockResolvedValue(0) },
+      user: { findUnique: jest.fn(), update: jest.fn(), upsert: jest.fn(), count: jest.fn().mockResolvedValue(0) },
       gameSession: { findUnique: jest.fn(), update: jest.fn(), create: jest.fn() },
     });
+    tx.gameSession.findUnique.mockImplementation(() => prisma.gameSession.findUnique());
     return { service: new ArcadeService(prisma), prisma, tx };
   };
 
@@ -63,23 +76,23 @@ describe('ArcadeService weekly tournament', () => {
 
   it('does not move a session from an expired week into the current week', async () => {
     const { service, prisma } = setup();
-    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'tap', tournamentId: 'old', startedAt: new Date(now.getTime() - 21000) });
+    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'tap', tournamentId: 'old', startedAt: new Date(now.getTime() - 21000), actionSecret: 'secret', actionIndex: 20 });
     prisma.user.findUnique.mockResolvedValue({ id: 'user' });
-    await expect(service.finishGame({ id: 1 }, { sessionId: 'session', score: 20, durationMs: 20000, actionsCount: 20 }, 'tap')).rejects.toThrow('Turnir tugadi');
+    await expect(service.finishGame({ id: 1 }, signed('session', 20, 20000), 'tap')).rejects.toThrow('Turnir tugadi');
     expect(prisma.gameSession.update).not.toHaveBeenCalled();
   });
 
   it('awards a completed game only once to the current week', async () => {
     const { service, prisma, tx } = setup();
-    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'tap', tournamentId: current.id, startedAt: new Date(now.getTime() - 21000) });
+    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'tap', tournamentId: current.id, startedAt: new Date(now.getTime() - 21000), actionSecret: 'secret', actionIndex: 20 });
     prisma.user.findUnique.mockResolvedValue({ id: 'user' });
-    const result = await service.finishGame({ id: 1 }, { sessionId: 'session', score: 20, durationMs: 20000, actionsCount: 20 }, 'tap');
+    const result = await service.finishGame({ id: 1 }, signed('session', 20, 20000), 'tap');
     expect(result).toEqual({ accepted: true, scoreAdded: 20, sessionId: 'session' });
     expect(tx.weeklyScore.upsert).toHaveBeenCalledWith(expect.objectContaining({
       create: { tournamentId: current.id, userId: 'user', score: 20 },
     }));
-    tx.gameSession.findUnique.mockResolvedValue({ id: 'session', endedAt: now });
-    await expect(service.finishGame({ id: 1 }, { sessionId: 'session', score: 20, durationMs: 20000, actionsCount: 20 }, 'tap')).rejects.toThrow('completed');
+    tx.gameSession.findUnique.mockResolvedValue({ id: 'session', endedAt: now, actionSecret: 'secret', actionIndex: 20 });
+    await expect(service.finishGame({ id: 1 }, signed('session', 20, 20000), 'tap')).rejects.toThrow('completed');
   });
 
   it('returns the configured Mini App referral link', async () => {
@@ -88,29 +101,29 @@ describe('ArcadeService weekly tournament', () => {
     Object.assign(prisma, { user: { ...prisma.user, findMany: jest.fn().mockResolvedValue([]) } });
     const referral = await service.referral({ id: 1 });
     expect(referral.link).toBe('https://t.me/OynaPulTopBot?start=referrer');
-    expect(referral.bonus).toBe(100);
+    expect(referral.bonus).toBe(1000);
   });
 
-  it('awards 100 referral points only after the friend earns a positive score', async () => {
+  it('awards 1000 referral points only after the friend earns a positive score', async () => {
     const { service, prisma, tx } = setup();
-    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'friend', gameSlug: 'memory', tournamentId: current.id, startedAt: new Date(now.getTime() - 2000) });
+    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'friend', gameSlug: 'memory', tournamentId: current.id, startedAt: new Date(now.getTime() - 2000), actionSecret: 'secret', actionIndex: 0 });
     prisma.user.findUnique.mockResolvedValue({ id: 'friend', invitedById: 'inviter' });
     await service.finishGame({ id: 2 }, { sessionId: 'session', score: 0, durationMs: 1500, actionsCount: 1 }, 'memory');
     expect(tx.gameSession.count).not.toHaveBeenCalled();
     expect(tx.user.update).not.toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'inviter' } }));
-    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session2', userId: 'friend', gameSlug: 'memory', tournamentId: current.id, startedAt: new Date(now.getTime() - 2000) });
-    tx.gameSession.findUnique.mockResolvedValue({ id: 'session2', endedAt: null });
-    await service.finishGame({ id: 2 }, { sessionId: 'session2', score: 1, durationMs: 1500, actionsCount: 1 }, 'memory');
+    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session2', userId: 'friend', gameSlug: 'memory', tournamentId: current.id, startedAt: new Date(now.getTime() - 2000), actionSecret: 'secret', actionIndex: 1 });
+    tx.gameSession.findUnique.mockResolvedValue({ id: 'session2', endedAt: null, actionSecret: 'secret', actionIndex: 1 });
+    await service.finishGame({ id: 2 }, signed('session2', 1, 1500, 'memory'), 'memory');
     expect(tx.gameSession.count).toHaveBeenCalledWith({ where: { userId: 'friend', isVerified: true, score: { gt: 0 }, id: { not: 'session2' } } });
-    expect(tx.user.update).toHaveBeenCalledWith({ where: { id: 'inviter' }, data: { verifiedInvites: { increment: 1 }, totalScore: { increment: 100 } } });
-    expect(tx.weeklyScore.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: { tournamentId: current.id, userId: 'inviter', score: 100 } }));
+    expect(tx.user.update).toHaveBeenCalledWith({ where: { id: 'inviter' }, data: { verifiedInvites: { increment: 1 }, totalScore: { increment: 1000 } } });
+    expect(tx.weeklyScore.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: { tournamentId: current.id, userId: 'inviter', score: 1000 } }));
   });
 
   it('does not cap score when a player continues earning points', async () => {
     const { service, prisma, tx } = setup();
-    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'memory', tournamentId: current.id, startedAt: new Date(now.getTime() - 1000000) });
+    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'memory', tournamentId: current.id, startedAt: new Date(now.getTime() - 1000000), actionSecret: 'secret', actionIndex: 900 });
     prisma.user.findUnique.mockResolvedValue({ id: 'user' });
-    const result = await service.finishGame({ id: 1 }, { sessionId: 'session', score: 900, durationMs: 900000, actionsCount: 900 }, 'memory');
+    const result = await service.finishGame({ id: 1 }, signed('session', 900, 900000, 'memory', 900), 'memory');
     expect(result).toEqual({ accepted: true, scoreAdded: 900, sessionId: 'session' });
     expect(tx.gameSession.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ score: 900 }) }));
     expect(tx.weeklyScore.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: { tournamentId: current.id, userId: 'user', score: 900 } }));
@@ -118,31 +131,31 @@ describe('ArcadeService weekly tournament', () => {
 
   it('rejects unrealistic scoring pace and scores without matching actions', async () => {
     const { service, prisma } = setup();
-    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'memory', tournamentId: current.id, startedAt: new Date(now.getTime() - 20000) });
+    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'memory', tournamentId: current.id, startedAt: new Date(now.getTime() - 20000), actionSecret: 'secret', actionIndex: 21 });
     prisma.user.findUnique.mockResolvedValue({ id: 'user' });
-    await expect(service.finishGame({ id: 1 }, { sessionId: 'session', score: 21, durationMs: 1500, actionsCount: 21 }, 'memory')).rejects.toThrow('Ball tezligi');
+    await expect(service.finishGame({ id: 1 }, { sessionId: 'session', score: 21, durationMs: 1500, actionsCount: 21 }, 'memory')).rejects.toThrow('verified actions');
     await expect(service.finishGame({ id: 1 }, { sessionId: 'session', score: 20, durationMs: 15000, actionsCount: 2 }, 'memory')).rejects.toThrow('Score exceeds recorded');
   });
 
   it('accepts queued knife throws at their real 160 ms interval', async () => {
     const { service, prisma } = setup();
-    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'tap', tournamentId: current.id, startedAt: new Date(now.getTime() - 3000) });
+    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'tap', tournamentId: current.id, startedAt: new Date(now.getTime() - 3000), actionSecret: 'secret', actionIndex: 8 });
     prisma.user.findUnique.mockResolvedValue({ id: 'user' });
-    const result = await service.finishGame({ id: 1 }, { sessionId: 'session', score: 8, durationMs: 1200, actionsCount: 9 }, 'tap');
+    const result = await service.finishGame({ id: 1 }, signed('session', 8, 1200), 'tap');
     expect(result).toEqual({ accepted: true, scoreAdded: 8, sessionId: 'session' });
   });
 
   it('accepts points earned in a very quick round', async () => {
     const { service, prisma } = setup();
-    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'memory', tournamentId: current.id, startedAt: new Date(now.getTime() - 1000) });
+    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'memory', tournamentId: current.id, startedAt: new Date(now.getTime() - 1000), actionSecret: 'secret', actionIndex: 1 });
     prisma.user.findUnique.mockResolvedValue({ id: 'user' });
-    const result = await service.finishGame({ id: 1 }, { sessionId: 'session', score: 1, durationMs: 250, actionsCount: 1 }, 'memory');
+    const result = await service.finishGame({ id: 1 }, signed('session', 1, 250, 'memory'), 'memory');
     expect(result).toEqual({ accepted: true, scoreAdded: 1, sessionId: 'session' });
   });
 
   it('reports an identical retry as already saved without awarding twice', async () => {
     const { service, prisma, tx } = setup();
-    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'tap', endedAt: now, score: 8, durationMs: 2400, actionsCount: 9, isVerified: true });
+    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'tap', endedAt: now, score: 8, durationMs: 2400, actionsCount: 9, isVerified: true, actionSecret: 'secret', actionIndex: 8 });
     prisma.user.findUnique.mockResolvedValue({ id: 'user' });
     const result = await service.finishGame({ id: 1 }, { sessionId: 'session', score: 8, durationMs: 2400, actionsCount: 9 }, 'tap');
     expect(result).toEqual({ accepted: true, scoreAdded: 8, sessionId: 'session', alreadySaved: true });
@@ -151,10 +164,10 @@ describe('ArcadeService weekly tournament', () => {
 
   it('handles an identical concurrent retry after the transaction lock', async () => {
     const { service, prisma, tx } = setup();
-    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'memory', tournamentId: current.id, startedAt: new Date(now.getTime() - 2000) });
+    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'memory', tournamentId: current.id, startedAt: new Date(now.getTime() - 2000), actionSecret: 'secret', actionIndex: 1 });
     prisma.user.findUnique.mockResolvedValue({ id: 'user' });
-    tx.gameSession.findUnique.mockResolvedValue({ id: 'session', endedAt: now, score: 1, durationMs: 1500, actionsCount: 1, isVerified: true });
-    const result = await service.finishGame({ id: 1 }, { sessionId: 'session', score: 1, durationMs: 1500, actionsCount: 1 }, 'memory');
+    tx.gameSession.findUnique.mockResolvedValue({ id: 'session', endedAt: now, score: 1, durationMs: 1500, actionsCount: 1, isVerified: true, actionSecret: 'secret', actionIndex: 1 });
+    const result = await service.finishGame({ id: 1 }, signed('session', 1, 1500, 'memory'), 'memory');
     expect(result).toEqual({ accepted: true, scoreAdded: 1, sessionId: 'session', alreadySaved: true });
     expect(tx.weeklyScore.upsert).not.toHaveBeenCalled();
   });
@@ -182,6 +195,88 @@ describe('ArcadeService weekly tournament', () => {
     expect(tx.tournamentWinner.createMany).not.toHaveBeenCalled();
     expect(tx.tournament.create).toHaveBeenCalledWith({ data: expect.objectContaining({ startsAt: now, endsAt: new Date(now.getTime() + 7 * 86400000) }) });
     expect(next.status).toBe('active');
+  });
+
+  it('does not restart twice for a stale admin confirmation', async () => {
+    const { service, tx } = setup();
+    const result = await service.adminRestart(5661241603, 'old');
+    expect(result).toEqual({ ...current, alreadyRestarted: true });
+    expect(tx.tournament.update).not.toHaveBeenCalled();
+    expect(tx.tournament.create).not.toHaveBeenCalled();
+  });
+
+  it('invalidates an old leaderboard when another replica restarted the tournament', async () => {
+    const { service, prisma } = setup();
+    prisma.tournament.findFirst.mockResolvedValue(current);
+    prisma.weeklyScore.findMany.mockResolvedValue([]);
+    await service.leaderboard();
+    const replacement = { ...current, id: 'replacement' };
+    prisma.tournament.findFirst.mockResolvedValue(replacement);
+    jest.advanceTimersByTime(20_001);
+    expect(await service.hubVersion()).toEqual({ id: 'replacement', startsAt: replacement.startsAt, endsAt: replacement.endsAt });
+    await service.leaderboard();
+    expect(prisma.weeklyScore.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { tournamentId: 'replacement', score: { gt: 0 } } }));
+  });
+
+  it('rejects fabricated finish scores even when the payload and timing look valid', async () => {
+    const { service, prisma } = setup();
+    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'memory', tournamentId: current.id, startedAt: new Date(now.getTime() - 2000), actionSecret: 'secret', actionIndex: 0 });
+    prisma.user.findUnique.mockResolvedValue({ id: 'user' });
+    await expect(service.finishGame({ id: 1 }, { sessionId: 'session', score: 2, durationMs: 0, actionsCount: 2 }, 'memory')).rejects.toThrow('verified actions');
+  });
+
+  it('caches public tournament and top ten data and combines them in one Hub response', async () => {
+    const { service, prisma } = setup();
+    prisma.tournament.findFirst.mockResolvedValue(current);
+    prisma.user.findUnique.mockResolvedValue({ id: 'user', telegramId: '1', username: null, firstName: null, photoUrl: null, invitedById: null, verifiedInvites: 0 });
+    prisma.weeklyScore.findMany.mockResolvedValue(Array.from({ length: 10 }, (_, index) => ({ userId: `u${index}`, score: 10 - index, user: { id: `u${index}`, firstName: `User ${index}`, verifiedInvites: 0 } })));
+    Object.assign(prisma, { tournament: { ...prisma.tournament, findMany: jest.fn().mockResolvedValue([]) } });
+    const state = await service.hubState({ id: 1 });
+    expect(state.leaderboard).toHaveLength(10);
+    expect(state.referral.invited).toBe(0);
+    expect(prisma.weeklyScore.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 10 }));
+    await service.hubState({ id: 1 });
+    expect(prisma.weeklyScore.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.tournament.findFirst).toHaveBeenCalledTimes(2);
+    expect(prisma.user.upsert).not.toHaveBeenCalled();
+  });
+
+  it('invalidates the leaderboard when a verified round is saved', async () => {
+    const { service, prisma } = setup();
+    prisma.tournament.findFirst.mockResolvedValue(current);
+    prisma.weeklyScore.findMany.mockResolvedValue([]);
+    prisma.user.findUnique.mockResolvedValue({ id: 'user' });
+    await service.leaderboard();
+    await service.leaderboard();
+    expect(prisma.weeklyScore.findMany).toHaveBeenCalledTimes(1);
+    prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'user', gameSlug: 'memory', tournamentId: current.id, startedAt: new Date(now.getTime() - 2000), actionSecret: 'secret', actionIndex: 0 });
+    await service.finishGame({ id: 1 }, signed('session', 1, 300, 'memory'), 'memory');
+    await service.leaderboard();
+    expect(prisma.weeklyScore.findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('only accepts a session-signed action log and rejects an altered proof', async () => {
+    const { service, prisma, tx } = setup();
+    const currentSession = { id: 'session', userId: 'user', gameSlug: 'tap', tournamentId: current.id, startedAt: new Date(now.getTime() - 2000), actionSecret: 'secret', actionIndex: 0 };
+    prisma.gameSession.findUnique.mockResolvedValue(currentSession);
+    prisma.user.findUnique.mockResolvedValue({ id: 'user' });
+    const body = signed('session', 1, 300);
+    await expect(service.finishGame({ id: 1 }, { ...body, proof: '0'.repeat(64) }, 'tap')).rejects.toThrow('Invalid action proof');
+    expect(await service.finishGame({ id: 1 }, body, 'tap')).toEqual({ accepted: true, scoreAdded: 1, sessionId: 'session' });
+    expect(tx.gameAction.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unexpected fruit even when the log has a valid signature', async () => {
+    const { service, prisma, tx } = setup();
+    const token = createHmac('sha256', 'secret').update('0').digest('hex');
+    const session = { id: 'session', userId: 'user', gameSlug: 'memory', tournamentId: current.id, startedAt: new Date(now.getTime() - 2000), actionSecret: 'secret', actionIndex: 0 };
+    prisma.gameSession.findUnique.mockResolvedValue(session);
+    prisma.user.findUnique.mockResolvedValue({ id: 'user' });
+    const actions = [{ kind: 'orange', elapsedMs: 0 }];
+    const body = { sessionId: 'session', score: 1, durationMs: 300, actionsCount: 1, actions, proof: createHmac('sha256', token).update(proofPayload('session', actions)).digest('hex') };
+    await expect(service.finishGame({ id: 1 }, body, 'memory')).rejects.toThrow('Invalid fruit action');
+    expect(await service.finishGame({ id: 1 }, signed('session', 1, 300, 'memory'), 'memory')).toEqual({ accepted: true, scoreAdded: 1, sessionId: 'session' });
+    expect(tx.gameAction.create).not.toHaveBeenCalled();
   });
 
   it('adds only nine bonus points once for a completed 10x rewarded round', async () => {
@@ -229,7 +324,7 @@ describe('ArcadeService weekly tournament', () => {
     }
   });
 
-  it('does not block a second game when an optional AdsGram callback is missing', async () => {
+  it('blocks an unverified callback when a secret is configured', async () => {
     const { service, prisma, tx } = setup();
     const previous = process.env.ADSGRAM_REWARD_SECRET;
     const strict = process.env.ADSGRAM_REQUIRE_CALLBACK;
@@ -241,7 +336,7 @@ describe('ArcadeService weekly tournament', () => {
       prisma.gameSession.findUnique.mockResolvedValue(session);
       tx.gameSession.findUnique.mockResolvedValue(session);
       tx.adRewardReceipt.findUnique.mockResolvedValue({ telegramId: '1', receivedAt: now, consumedAt: now });
-      expect(await service.rewardAd({ id: 1 }, { sessionId: 'session', provider: 'adsgram', done: true })).toEqual({ rewarded: true, bonus: 45, totalScore: 50 });
+      expect(await service.rewardAd({ id: 1 }, { sessionId: 'session', provider: 'adsgram', done: true })).toEqual({ rewarded: false, pending: true });
     } finally {
       if (previous === undefined) delete process.env.ADSGRAM_REWARD_SECRET;
       else process.env.ADSGRAM_REWARD_SECRET = previous;
@@ -250,7 +345,7 @@ describe('ArcadeService weekly tournament', () => {
     }
   });
 
-  it('accepts an SDK completion in production when optional server verification is not configured', async () => {
+  it('fails closed in production when server verification is not configured', async () => {
     const { service, prisma, tx } = setup();
     const secret = process.env.ADSGRAM_REWARD_SECRET;
     const environment = process.env.NODE_ENV;
@@ -261,7 +356,7 @@ describe('ArcadeService weekly tournament', () => {
       const session = { id: 'session', userId: 'user', tournamentId: current.id, endedAt: now, isVerified: true, score: 15, rewardClaimed: false };
       prisma.gameSession.findUnique.mockResolvedValue(session);
       tx.gameSession.findUnique.mockResolvedValue(session);
-      expect(await service.rewardAd({ id: 1 }, { sessionId: 'session', provider: 'adsgram', done: true })).toEqual({ rewarded: true, bonus: 135, totalScore: 150 });
+      await expect(service.rewardAd({ id: 1 }, { sessionId: 'session', provider: 'adsgram', done: true })).rejects.toThrow('tasdiqlash sozlanmagan');
     } finally {
       if (secret === undefined) delete process.env.ADSGRAM_REWARD_SECRET;
       else process.env.ADSGRAM_REWARD_SECRET = secret;

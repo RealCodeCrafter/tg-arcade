@@ -25,10 +25,10 @@ type AdminWeek = { id: string; startsAt: Date; endsAt: Date; winners: AdminWinne
 
 const adminName = (user: AdminUser) => user.username ? `@${user.username.replace(/^@/, '')}` : `${user.firstName || 'O‘yinchi'} (ID: ${user.telegramId})`;
 const adminDate = (date: Date) => new Intl.DateTimeFormat('uz-UZ', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', year: 'numeric' }).format(date);
-const adminHome = () => Markup.inlineKeyboard([
+const adminHome = (tournamentId?: string) => Markup.inlineKeyboard([
   [Markup.button.callback('🏆 Joriy hafta TOP-10', 'admin:top')],
   [Markup.button.callback('📅 Haftalik g‘oliblar', 'admin:history')],
-  [Markup.button.callback('🔄 Turnirni 0 dan boshlash', 'admin:restart')],
+  [Markup.button.callback('🔄 Turnirni 0 dan boshlash', tournamentId ? `admin:restart:${tournamentId}` : 'admin:restart')],
 ]);
 const adminBack = () => [Markup.button.callback('⬅️ Admin menyu', 'admin:home')];
 const adminWeekText = (week: AdminWeek) => [
@@ -91,7 +91,7 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
       '',
       'Profilni ko‘rish: /player @username yoki /player TelegramID',
     ].join('\n');
-    await this.adminReply(context, text, adminHome(), edit);
+    await this.adminReply(context, text, adminHome(overview.tournament.id), edit);
   }
 
   private async adminTop(context: Context, edit = false) {
@@ -185,15 +185,21 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
       if (parts[0] === 'top') await this.adminTop(context, true);
       if (parts[0] === 'history') await this.adminHistory(context, true);
       if (parts[0] === 'restart') {
+        const tournament = parts[1] || (await this.arcade.currentTournament(true)).id;
         await this.adminReply(context, '⚠️ Joriy haftani 0 dan boshlaysizmi?\n\nHozirgi haftaning ballari tozalanadi va yangi 7 kunlik turnir boshlanadi. Eski hafta g‘oliblar tarixiga yozilmaydi.', Markup.inlineKeyboard([
-          [Markup.button.callback('✅ Ha, 0 dan boshlash', 'admin:restartconfirm')],
+          [Markup.button.callback('✅ Ha, 0 dan boshlash', `admin:restartconfirm:${tournament}`)],
           adminBack(),
         ]), true);
       }
       if (parts[0] === 'restartconfirm') {
-        await this.arcade.adminRestart(context.from?.id);
-        await this.adminHome(context, true);
-        await context.answerCbQuery('Yangi turnir boshlandi. Ballar 0 dan!', { show_alert: true });
+        try {
+          const result = await this.arcade.adminRestart(context.from?.id, parts[1]);
+          await context.answerCbQuery('alreadyRestarted' in result && result.alreadyRestarted ? 'Bu hafta allaqachon o‘zgargan. Yangi turnir saqlandi.' : 'Yangi turnir boshlandi. Ballar 0 dan!', { show_alert: true });
+          await this.adminHome(context, true);
+        } catch (error) {
+          this.logger.error(`Admin tournament restart failed: ${String(error)}`);
+          await context.answerCbQuery(error instanceof Error ? error.message : 'Turnirni qayta boshlashda xato.', { show_alert: true });
+        }
         return;
       }
       if (parts[0] === 'week' && parts[1]) await this.adminWeek(context, parts[1], true);

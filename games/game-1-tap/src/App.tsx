@@ -106,7 +106,6 @@ export default function App() {
     const token = round.current
     throwingRef.current = true
     nextThrowAt.current = performance.now() + THROW_INTERVAL_MS
-    client.current.action()
     playGameTone('stick')
     setThrowing(true)
     setThrowIndex((value) => value + 1)
@@ -123,6 +122,7 @@ export default function App() {
         setBest((value) => Math.max(value, scoreRef.current))
         finish(scoreRef.current)
     } else {
+        void client.current.action('knife', rotationRef.current)?.catch(() => undefined)
         const next = [...knivesRef.current, 180 - rotationRef.current]
         knivesRef.current = next
         scoreRef.current = next.length

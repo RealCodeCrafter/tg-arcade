@@ -33,7 +33,7 @@ export default function App() {
       if(next[0].x<-12) next.push({x:next[next.length-1].x+pipeSpacing(speed),gap:30+Math.random()*35})
       const filtered=next.filter(p=>p.x>-12)
       const passed=filtered.find(p=>p.x<15&&!p.passed)
-      if(passed&&!ended.current){passed.passed=true;scoreRef.current+=1;client.current.action();setScore(scoreRef.current)}
+      if(passed&&!ended.current){passed.passed=true;scoreRef.current+=1;void client.current.action('pipe')?.catch(()=>undefined);setScore(scoreRef.current)}
       pipesRef.current=filtered;setPipes(filtered)
     },PIPE_TICK_MS)
     return()=>window.clearInterval(timer)
@@ -46,7 +46,7 @@ export default function App() {
     }
   },[birdY,pipes,started,score])
 
-  const flap=()=>{if(!started)return;client.current.action();velocityRef.current=-3.2;playSound()}
+  const flap=()=>{if(!started)return;velocityRef.current=-3.2;playSound()}
   const playSound=()=>{const audio=new AudioContext();const oscillator=audio.createOscillator();const gain=audio.createGain();oscillator.type='sine';oscillator.frequency.setValueAtTime(520,audio.currentTime);oscillator.frequency.exponentialRampToValueAtTime(760,audio.currentTime+.08);gain.gain.setValueAtTime(.12,audio.currentTime);gain.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.09);oscillator.connect(gain).connect(audio.destination);oscillator.start();oscillator.stop(audio.currentTime+.1)}
   const start=()=>{setSaveStatus('');setSaveError(false);void client.current.start()?.catch(()=>undefined);ended.current=false;setBirdY(45);velocityRef.current=0;pipesRef.current=[{x:75,gap:42},{x:111,gap:48},{x:147,gap:38}];setPipes(pipesRef.current);setScore(0);scoreRef.current=0;setFinished(false);setStarted(true)}
 

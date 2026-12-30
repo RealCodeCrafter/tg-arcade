@@ -15,7 +15,7 @@ export class TournamentScheduler implements OnModuleInit, OnModuleDestroy {
   private async tick() {
     let delay = 60_000;
     try {
-      const tournament = await this.arcade.currentTournament();
+      const tournament = await this.arcade.currentTournament(true);
       delay = Math.max(1000, Math.min(60_000, tournament.endsAt.getTime() - Date.now() + 50));
     } catch (error) {
       this.logger.error(`Tournament rollover failed: ${String(error)}`);
