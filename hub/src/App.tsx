@@ -134,7 +134,7 @@ function ReferralActions({ copied, share, copy }: { copied: boolean; share: () =
 }
 
 function ReferralCard({ stats, bonus, copied, share, copy, error, manualLink }: {
-  stats: { invited: number; verified: number }; bonus: number; copied: boolean; share: () => void; copy: () => void; error: string; manualLink?: string
+  stats: { invited: number; verified: number; weeklyVerifiedInvites?: number; requiredInvites?: number; prizeEligible?: boolean }; bonus: number; copied: boolean; share: () => void; copy: () => void; error: string; manualLink?: string
 }) {
   return (
     <section className="home-invite">
@@ -187,7 +187,7 @@ function App() {
   const [dismissedRollover, setDismissedRollover] = useState(() => localStorage.getItem('rollover-dismissed') ?? '')
   const [referralCode, setReferralCode] = useState('')
   const [referralLink, setReferralLink] = useState('')
-  const [referralStats, setReferralStats] = useState({ invited: 0, verified: 0 })
+  const [referralStats, setReferralStats] = useState({ invited: 0, verified: 0, weeklyVerifiedInvites: 0, requiredInvites: 3, prizeEligible: false })
   const [referralBonus, setReferralBonus] = useState(1000)
   const [apiError, setApiError] = useState('')
   const [restartNotice, setRestartNotice] = useState(false)
@@ -298,7 +298,7 @@ function App() {
         applyClock(state.tournament)
         setReferralCode(state.user.id); setApiUser(state.user)
         setApiTournament(state.tournament); setApiLeaderboard(state.leaderboard); setWinnerWeeks(state.winners)
-        setReferralStats({ invited: state.referral.invited ?? 0, verified: state.referral.verifiedInvites ?? 0 })
+        setReferralStats({ invited: state.referral.invited ?? 0, verified: state.referral.verifiedInvites ?? 0, weeklyVerifiedInvites: state.referral.weeklyVerifiedInvites ?? 0, requiredInvites: state.referral.requiredInvites ?? 3, prizeEligible: state.referral.prizeEligible ?? false })
         setReferralBonus(state.referral.bonus ?? 1000); setReferralLink(state.referral.link)
         setApiError('')
       } catch {
@@ -574,10 +574,11 @@ function App() {
             <span className="section-kicker">PUL QANDAY YUTILADI?</span>
             <h2>3 qadam — 1 sovrin</h2>
             <div className="how-grid">
-              <div><b>1</b><strong>O‘yin o‘yna</strong><small>Pichoq Aylana yoki Meva Kesni tanla. O‘yinni to‘liq yakunla.</small></div>
-              <div><b>2</b><strong>Ball yig‘</strong><small>Har kesilgan meva yoki qadalgan pichoq 1 ball. Ball limiti yo‘q.</small></div>
-              <div><b>3</b><strong>Sovrin ol</strong><small>Hafta yakunida 1-o‘rin 200 000 so‘m, 2-o‘rin 100 000 so‘m, 3-o‘rin Telegram Premium oladi.</small></div>
+              <div><b>1</b><strong>O‘yin o‘yna va ball yig‘</strong><small>Pichoq Aylana yoki Meva Kesni tanla. Har muvaffaqiyatli harakat 1 ball.</small></div>
+              <div><b>2</b><strong>Kamida 3 do‘stni taklif qil</strong><small>Do‘stlaring shu haftada o‘yinni yakunlab kamida 1 ball olishi kerak. Har tasdiqlangan do‘st uchun +1 000 ball.</small></div>
+              <div><b>3</b><strong>Sovrin ol</strong><small>Hafta yakunida 1-o‘rin 200 000 so‘m, 2-o‘rin 100 000 so‘m, 3-o‘rin Telegram Premium. Pul sovrinini olish uchun 3 tasdiqlangan do‘st shart.</small></div>
             </div>
+            <p className="prize-progress">{referralStats.prizeEligible ? '✅ Sovrin sharti bajarildi: 3 ta do‘st tasdiqlandi.' : `Sovrin uchun: ${referralStats.weeklyVerifiedInvites}/3 tasdiqlangan do‘st.`}</p>
           </section>
 
           <ReferralCard stats={referralStats} bonus={referralBonus} copied={copied} share={share} copy={() => void copy()} error={shareError} manualLink={manualCopy ? referralLink : undefined} />
@@ -627,7 +628,7 @@ function App() {
                   <span className="winner-avatar">{winner.avatar}</span>
                   <div>
                     <strong>{winner.pending ? 'Hali aniqlanmadi' : `@${winner.name.toLowerCase().replace(/\s+/g, '_')}`}</strong>
-                    <small>{winner.pending ? 'Vaqt tugagach aniqlanadi' : `${winner.score.toLocaleString()} ball`}</small>
+                    <small>{winner.pending ? 'Vaqt tugagach aniqlanadi' : `${winner.score.toLocaleString()} ball${winner.prizeEligible === false ? ' • Sovrin sharti bajarilmagan' : ''}`}</small>
                   </div>
                 </div>
               ))}

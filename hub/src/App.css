@@ -133,6 +133,7 @@
 .how-grid strong { grid-column:2;display:block;margin:0 0 5px;font-size:15px;line-height:1.2;color:#f7f6ff; }
 .how-grid small { grid-column:2;color:#b8bbc5;font-size:13px;line-height:1.45; }
 .how-card>p { margin:15px 2px 0;color:#b3b6bf;font-size:12px;line-height:1.55; }
+.how-card .prize-progress { color:#ffe38a;font-weight:750; }
 .home-invite { margin-top:14px;border-radius:22px;padding:18px;display:grid;grid-template-columns:48px minmax(0,1fr);column-gap:12px;row-gap:8px;align-items:center;background:linear-gradient(145deg,rgba(67,108,83,.34),rgba(18,20,31,.96));border:1px solid rgba(112,219,159,.18);box-shadow:0 14px 35px rgba(0,0,0,.18); }
 .invite-money { grid-column:1;grid-row:1 / 3;width:48px;height:48px;border-radius:15px;display:grid;place-items:center;font-size:27px;background:linear-gradient(145deg,#90efba,#2c9b66);box-shadow:0 8px 20px rgba(53,190,119,.22); }
 .invite-copy { display:contents; }

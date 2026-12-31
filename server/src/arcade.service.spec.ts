@@ -20,15 +20,16 @@ describe('ArcadeService weekly tournament', () => {
       $executeRaw: jest.fn().mockResolvedValue(1),
       tournament: { findFirst: jest.fn().mockResolvedValue(current), update: jest.fn(), create: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: 'new', ...data })) },
       weeklyScore: { findMany: jest.fn().mockResolvedValue([]), upsert: jest.fn() },
-      tournamentWinner: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      tournamentWinner: { createMany: jest.fn().mockResolvedValue({ count: 0 }), findUnique: jest.fn() },
       gameSession: { findUnique: jest.fn().mockResolvedValue({ id: 'session', endedAt: null }), update: jest.fn(), count: jest.fn().mockResolvedValue(0) },
-      user: { update: jest.fn() },
+      user: { update: jest.fn(), count: jest.fn().mockResolvedValue(0) },
       adRewardReceipt: { findUnique: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       gameAction: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null), create: jest.fn() },
     };
     const prisma = Object.assign(new PrismaService(), {
       $transaction: jest.fn((callback: (transaction: typeof tx) => unknown) => typeof callback === 'function' ? callback(tx) : Promise.resolve(callback)),
       tournament: { findFirst: jest.fn().mockResolvedValue(null) },
+      tournamentWinner: { findUnique: jest.fn(), updateMany: jest.fn() },
       weeklyScore: { findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn(), count: jest.fn().mockResolvedValue(0) },
       user: { findUnique: jest.fn(), update: jest.fn(), upsert: jest.fn(), count: jest.fn().mockResolvedValue(0) },
       gameSession: { findUnique: jest.fn(), update: jest.fn(), create: jest.fn() },
@@ -57,9 +58,9 @@ describe('ArcadeService weekly tournament', () => {
     const result = await service.currentTournament();
     expect(tx.weeklyScore.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { tournamentId: 'current', score: { gt: 0 } } }));
     expect(tx.tournamentWinner.createMany).toHaveBeenCalledWith({ skipDuplicates: true, data: [
-      { tournamentId: 'current', userId: 'a', place: 1, score: 90, status: 'pending_payout' },
-      { tournamentId: 'current', userId: 'b', place: 2, score: 50, status: 'pending_payout' },
-      { tournamentId: 'current', userId: 'c', place: 3, score: 20, status: 'pending_payout' },
+      { tournamentId: 'current', userId: 'a', place: 1, score: 90, status: 'pending_payout', prizeEligible: false },
+      { tournamentId: 'current', userId: 'b', place: 2, score: 50, status: 'pending_payout', prizeEligible: false },
+      { tournamentId: 'current', userId: 'c', place: 3, score: 20, status: 'pending_payout', prizeEligible: false },
     ] });
     expect(tx.tournament.update).toHaveBeenCalledWith({ where: { id: 'current' }, data: { status: 'finished' } });
     expect(result.startsAt).toEqual(now);
@@ -218,6 +219,13 @@ describe('ArcadeService weekly tournament', () => {
     await expect(service.adminOverview(123)).rejects.toThrow('Admin access required');
     await expect(service.adminTop(123)).rejects.toThrow('Admin access required');
     await expect(service.adminMarkPaid(123, 'week', 1)).rejects.toThrow('Admin access required');
+  });
+
+  it('blocks prize payout when the winner has fewer than three verified friends', async () => {
+    const { service, prisma } = setup();
+    prisma.tournamentWinner.findUnique.mockResolvedValue({ prizeEligible: false });
+    await expect(service.adminMarkPaid(5661241603, 'week', 1)).rejects.toThrow('3 ta');
+    expect(prisma.tournamentWinner.updateMany).not.toHaveBeenCalled();
   });
 
   it('restarts an unfinished tournament without finalizing winners', async () => {

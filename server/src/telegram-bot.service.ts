@@ -20,7 +20,7 @@ const WELCOME_MESSAGE = [
 ].join('\n');
 
 type AdminUser = { telegramId: string; username: string | null; firstName: string | null; gameName?: string | null };
-type AdminWinner = { place: number; score: number; status: string; user: AdminUser };
+type AdminWinner = { place: number; score: number; status: string; prizeEligible?: boolean; user: AdminUser };
 type AdminWeek = { id: string; startsAt: Date; endsAt: Date; winners: AdminWinner[] };
 
 const adminName = (user: AdminUser) => user.gameName ? `${user.gameName} (ID: ${user.telegramId})` : user.username ? `@${user.username.replace(/^@/, '')}` : `${user.firstName || 'O‘yinchi'} (ID: ${user.telegramId})`;
@@ -34,7 +34,7 @@ const adminBack = () => [Markup.button.callback('⬅️ Admin menyu', 'admin:hom
 const adminWeekText = (week: AdminWeek) => [
   `🏆 ${adminDate(week.startsAt)} — ${adminDate(week.endsAt)}`,
   '',
-  ...(week.winners.length ? week.winners.map((winner) => `${winner.place}. ${adminName(winner.user)} — ${winner.score} ball${winner.status === 'paid' ? ' ✅ Berildi' : ''}`) : ['Bu haftada g‘oliblar yo‘q.']),
+  ...(week.winners.length ? week.winners.map((winner) => `${winner.place}. ${adminName(winner.user)} — ${winner.score} ball${winner.prizeEligible === false ? ' — ⛔ 3 do‘st sharti bajarilmagan' : winner.status === 'paid' ? ' ✅ Berildi' : ''}`) : ['Bu haftada g‘oliblar yo‘q.']),
 ].join('\n');
 
 @Injectable()
@@ -113,7 +113,7 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
     const week = await this.arcade.adminWeek(context.from?.id, id);
     if (!week) return this.adminReply(context, 'Bu hafta topilmadi.', Markup.inlineKeyboard([adminBack()]), edit);
     const buttons = week.winners.map((winner) => [Markup.button.callback(`${winner.place}. ${winner.user.gameName || (winner.user.username ? `@${winner.user.username}` : winner.user.firstName || winner.user.telegramId)}`, `admin:user:${winner.user.telegramId}`)]);
-    for (const winner of week.winners.filter((entry) => entry.status !== 'paid')) buttons.push([Markup.button.callback(`✅ ${winner.place}-o‘rin: sovrin berildi`, `admin:pay:${week.id}:${winner.place}`)]);
+    for (const winner of week.winners.filter((entry) => entry.status !== 'paid' && entry.prizeEligible !== false)) buttons.push([Markup.button.callback(`✅ ${winner.place}-o‘rin: sovrin berildi`, `admin:pay:${week.id}:${winner.place}`)]);
     buttons.push([Markup.button.callback('⬅️ Haftalar', 'admin:history')], adminBack());
     await this.adminReply(context, adminWeekText(week), Markup.inlineKeyboard(buttons), edit);
   }

@@ -9,6 +9,7 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const MIN_POINT_INTERVAL_MS: Record<string, number> = { tap: 150, dodge: 600, memory: 500 };
 const MIN_ACTION_INTERVAL_MS = 50;
 const REFERRAL_BONUS = 1000;
+const PRIZE_REFERRALS = 3;
 const CACHE_MS = 20_000;
 const gameNameKey = (name: string) => name.normalize('NFKC').toLocaleLowerCase('en-US');
 const validGameName = (name: unknown): string => {
@@ -22,7 +23,7 @@ const actionToken = (secret: string, index: number) => createHmac('sha256', secr
 const actionKind = (secret: string, index: number) => fruitKind(actionToken(secret, 0), index);
 const actionKinds = (secret: string, index: number) => Array.from({ length: 100 }, (_, offset) => actionKind(secret, index + offset));
 type FinishBody = { sessionId: string; score: number; durationMs: number; actionsCount: number; adWatched?: boolean; actions?: GameActionLog[]; proof?: string };
-type HubState = { user: Awaited<ReturnType<ArcadeService['authenticate']>> & { rank: number }; tournament: Awaited<ReturnType<ArcadeService['currentTournament']>>; leaderboard: Awaited<ReturnType<ArcadeService['leaderboard']>>; winners: Awaited<ReturnType<ArcadeService['winners']>>; referral: { code: string; invited: number; verifiedInvites: number; bonus: number; link: string } };
+type HubState = { user: Awaited<ReturnType<ArcadeService['authenticate']>> & { rank: number }; tournament: Awaited<ReturnType<ArcadeService['currentTournament']>>; leaderboard: Awaited<ReturnType<ArcadeService['leaderboard']>>; winners: Awaited<ReturnType<ArcadeService['winners']>>; referral: { code: string; invited: number; verifiedInvites: number; weeklyVerifiedInvites: number; requiredInvites: number; prizeEligible: boolean; bonus: number; link: string } };
 
 @Injectable()
 export class ArcadeService {
@@ -121,6 +122,9 @@ export class ArcadeService {
   async adminMarkPaid(telegramId: string | number | undefined, tournamentId: string, place: number) {
     this.assertAdmin(telegramId);
     if (![1, 2, 3].includes(place)) throw new BadRequestException('Invalid winner place');
+    const winner = await this.prisma.tournamentWinner.findUnique({ where: { tournamentId_place: { tournamentId, place } }, select: { prizeEligible: true } });
+    if (!winner) return false;
+    if (!winner.prizeEligible) throw new BadRequestException('Sovrin uchun 3 ta tasdiqlangan do‘st kerak.');
     const result = await this.prisma.tournamentWinner.updateMany({
       where: { tournamentId, place, tournament: { status: 'finished' }, status: { not: 'paid' } },
       data: { status: 'paid', awardedAt: new Date() },
@@ -252,10 +256,15 @@ export class ArcadeService {
           where: { tournamentId: active.id, score: { gt: 0 } },
           orderBy: [{ score: 'desc' }, { updatedAt: 'asc' }, { id: 'asc' }],
           take: 3,
+          include: { user: { select: { id: true } } },
         });
+        const eligible = new Set<string>();
+        for (const entry of top) {
+          if (await tx.user.count({ where: { invitedById: entry.userId, referralTournamentId: active.id, referralVerifiedAt: { not: null } } }) >= PRIZE_REFERRALS) eligible.add(entry.userId);
+        }
         await tx.tournamentWinner.createMany({
           data: top.map((entry, index) => ({
-            tournamentId: active.id, userId: entry.userId, place: index + 1, score: entry.score, status: 'pending_payout',
+            tournamentId: active.id, userId: entry.userId, place: index + 1, score: entry.score, status: 'pending_payout', prizeEligible: eligible.has(entry.userId),
           })),
           skipDuplicates: true,
         });
@@ -321,9 +330,10 @@ export class ArcadeService {
       return this.hubState(telegramUser, startParam, attempts + 1);
     }
     const outside = user.weeklyScore > 0 && !leaderboard.some((entry) => entry.id === user.id);
-    const [invited, own] = await Promise.all([
+    const [invited, own, weeklyVerifiedInvites] = await Promise.all([
       this.prisma.user.count({ where: { invitedById: user.id } }),
       outside ? this.prisma.weeklyScore.findUnique({ where: { tournamentId_userId: { tournamentId: tournament.id, userId: user.id } } }) : Promise.resolve(null),
+      this.prisma.user.count({ where: { invitedById: user.id, referralTournamentId: tournament.id, referralVerifiedAt: { not: null } } }),
     ]);
     const rank = leaderboard.findIndex((entry) => entry.id === user.id);
     const ahead = own ? await this.prisma.weeklyScore.count({ where: { tournamentId: tournament.id, OR: [
@@ -333,7 +343,7 @@ export class ArcadeService {
     return {
       user: { ...user, rank: personalRank },
       tournament, leaderboard, winners,
-      referral: { code: user.id, invited, verifiedInvites: user.verifiedInvites, bonus: REFERRAL_BONUS, link: this.referralLink(user.id) },
+      referral: { code: user.id, invited, verifiedInvites: user.verifiedInvites, weeklyVerifiedInvites, requiredInvites: PRIZE_REFERRALS, prizeEligible: weeklyVerifiedInvites >= PRIZE_REFERRALS, bonus: REFERRAL_BONUS, link: this.referralLink(user.id) },
     };
   }
 
@@ -381,6 +391,7 @@ export class ArcadeService {
         place: winner.place,
         score: winner.score,
         status: winner.status,
+        prizeEligible: winner.prizeEligible,
         name: winner.user.gameName || winner.user.firstName || winner.user.username || 'O‘yinchi',
         avatar: (winner.user.gameName || winner.user.firstName || winner.user.username || 'P').slice(0, 2).toUpperCase(),
       })),
@@ -509,6 +520,10 @@ export class ArcadeService {
         });
         if (previousVerifiedSessions !== 0) return;
         await tx.user.update({
+          where: { id: user.id },
+          data: { referralTournamentId: tournament.id, referralVerifiedAt: new Date() },
+        });
+        await tx.user.update({
           where: { id: user.invitedById! },
           data: { verifiedInvites: { increment: 1 }, totalScore: { increment: REFERRAL_BONUS } },
         });
@@ -534,9 +549,14 @@ export class ArcadeService {
       orderBy: { createdAt: 'desc' },
       take: 10,
     });
+    const tournament = await this.ensureCurrentTournament(true);
+    const weeklyVerifiedInvites = await this.prisma.user.count({ where: { invitedById: user.id, referralTournamentId: tournament.id, referralVerifiedAt: { not: null } } });
     return {
       code: user.id,
       verifiedInvites: user.verifiedInvites,
+      weeklyVerifiedInvites,
+      requiredInvites: PRIZE_REFERRALS,
+      prizeEligible: weeklyVerifiedInvites >= PRIZE_REFERRALS,
       bonus: REFERRAL_BONUS,
       link: this.referralLink(user.id),
       invites,

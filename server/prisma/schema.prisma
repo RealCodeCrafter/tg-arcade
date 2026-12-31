@@ -21,6 +21,9 @@ model User {
   totalScore     Int           @default(0)
   energy         Int           @default(5)
   verifiedInvites Int          @default(0)
+  referralVerifiedAt DateTime?
+  referralTournamentId String?
+  referralTournament Tournament? @relation("ReferralTournament", fields: [referralTournamentId], references: [id])
   starsBalance   Int           @default(0)
   sessions       GameSession[]
   weeklyScores   WeeklyScore[]
@@ -41,6 +44,7 @@ model Tournament {
   weeklyScores WeeklyScore[]
   winners      TournamentWinner[]
   sessions     GameSession[]
+  referrals    User[] @relation("ReferralTournament")
   @@index([status, startsAt])
 }
 
@@ -66,6 +70,7 @@ model TournamentWinner {
   place        Int
   score        Int
   status       String     @default("pending_payout")
+  prizeEligible Boolean @default(true)
   awardedAt    DateTime?
   createdAt    DateTime   @default(now())
 
