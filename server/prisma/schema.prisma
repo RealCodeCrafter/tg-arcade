@@ -12,6 +12,8 @@ model User {
   telegramId     String        @unique
   username       String?
   firstName      String?
+  gameName       String?
+  gameNameKey    String?       @unique
   photoUrl       String?
   invitedById    String?
   invitedBy      User?         @relation("Invites", fields: [invitedById], references: [id])

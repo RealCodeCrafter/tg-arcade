@@ -104,6 +104,30 @@ describe('ArcadeService weekly tournament', () => {
     expect(referral.bonus).toBe(1000);
   });
 
+  it('normalizes a unique game name and preserves its display case', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findUnique.mockResolvedValue({ id: 'user' });
+    prisma.user.update.mockResolvedValue({ gameName: 'Champion', gameNameKey: 'champion' });
+    expect(await service.updateGameName({ id: 1 }, ' Champion ')).toEqual({ gameName: 'Champion', gameNameKey: 'champion' });
+    expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'user' }, data: { gameName: 'Champion', gameNameKey: 'champion' } });
+  });
+
+  it('rejects invalid and duplicate game names without overwriting another user', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findUnique.mockResolvedValue({ id: 'user' });
+    await expect(service.updateGameName({ id: 1 }, 'a')).rejects.toThrow('3–20');
+    await expect(service.updateGameName({ id: 1 }, 'bad name')).rejects.toThrow('3–20');
+    prisma.user.update.mockRejectedValue({ code: 'P2002' });
+    await expect(service.updateGameName({ id: 1 }, 'champion')).rejects.toThrow('Bu nom band');
+  });
+
+  it('allows the same user to retain their own name', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findUnique.mockResolvedValue({ id: 'user', gameName: 'Champion', gameNameKey: 'champion' });
+    expect(await service.updateGameName({ id: 1 }, 'CHAMPION')).toEqual({ gameName: 'Champion', gameNameKey: 'champion' });
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
   it('awards 1000 referral points only after the friend earns a positive score', async () => {
     const { service, prisma, tx } = setup();
     prisma.gameSession.findUnique.mockResolvedValue({ id: 'session', userId: 'friend', gameSlug: 'memory', tournamentId: current.id, startedAt: new Date(now.getTime() - 2000), actionSecret: 'secret', actionIndex: 0 });

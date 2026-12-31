@@ -25,6 +25,11 @@ export class ArcadeController {
     return this.arcade.hubState(req.telegramUser, body.startParam);
   }
 
+  @Post('profile/name')
+  profileName(@Req() req: any, @Body() body: { gameName?: string }) {
+    return this.arcade.updateGameName(req.telegramUser, body.gameName);
+  }
+
   @Get('hub/version')
   @Public()
   hubVersion() {

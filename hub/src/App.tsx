@@ -15,7 +15,7 @@ type Game = {
   path: string
 }
 
-type HubUser = { id: string; weeklyScore?: number; rank?: number; firstName?: string; username?: string }
+type HubUser = { id: string; weeklyScore?: number; rank?: number; firstName?: string; username?: string; gameName?: string | null }
 
 const games: Game[] = [
   { slug: 'tap', title: 'Pichoq Aylana', eyebrow: 'Aniq otish', description: 'Aylanayotgan stolga bo‘sh joyga pichoq ot.', icon: 'knife', accent: '#ff9b40', players: '12.4K', path: import.meta.env.VITE_TAP_URL || 'http://localhost:5174' },
@@ -88,7 +88,10 @@ const apiFetch = async (path: string, options: RequestInit = {}) => {
       ...options.headers,
     },
   })
-  if (!response.ok) throw new Error(`API ${response.status}`)
+  if (!response.ok) {
+    const data = await response.json().catch(() => null)
+    throw new Error(data?.message || `API ${response.status}`)
+  }
   return response.json()
 }
 
@@ -188,14 +191,18 @@ function App() {
   const [apiError, setApiError] = useState('')
   const [restartNotice, setRestartNotice] = useState(false)
   const [gamePicker, setGamePicker] = useState(false)
+  const [nameDraft, setNameDraft] = useState<string | null>(null)
+  const [nameBusy, setNameBusy] = useState(false)
+  const [nameMessage, setNameMessage] = useState('')
+  const [nameError, setNameError] = useState(false)
   const pickerClose = useRef<HTMLButtonElement>(null)
   const tournamentId = useRef('')
   const displayLeaderboard = apiLeaderboard.length
     ? apiLeaderboard.map((player, index) => ({
         rank: player.rank ?? index + 1,
-        name: player.firstName || player.username || 'O‘yinchi',
+        name: player.gameName || player.firstName || player.username || 'O‘yinchi',
         score: player.score ?? player.totalScore ?? 0,
-        avatar: (player.firstName || player.username || 'P').slice(0, 2).toUpperCase(),
+        avatar: (player.gameName || player.firstName || player.username || 'P').slice(0, 2).toUpperCase(),
       }))
     : []
   const emptyLeader = { rank: 0, name: '', score: 0, avatar: '?' }
@@ -206,6 +213,7 @@ function App() {
     ? apiLeaderboard.findIndex((player) => player.id === apiUser.id) + 1
     : -1)
   const personalRank = apiPersonalRank > 0 ? apiPersonalRank : '—'
+  const profileName = apiUser?.gameName || apiUser?.firstName || apiUser?.username || 'O‘yinchi'
 
   useEffect(() => {
     if (!gamePicker) return
@@ -417,6 +425,19 @@ function App() {
     window.location.href = url.toString()
   }
 
+  const saveName = async () => {
+    if (nameBusy || !apiUser) return
+    setNameBusy(true); setNameMessage(''); setNameError(false)
+    try {
+      const result = await apiFetch('/profile/name', { method: 'POST', body: JSON.stringify({ gameName: nameDraft ?? apiUser.gameName ?? '' }) })
+      setApiUser({ ...apiUser, gameName: result.gameName })
+      setNameDraft(null); setNameMessage('O‘yin nomi saqlandi!')
+      setApiLeaderboard((players) => players.map((player) => player.id === apiUser.id ? { ...player, gameName: result.gameName } : player))
+    } catch (error) {
+      setNameError(true); setNameMessage(error instanceof Error ? error.message : 'Nom saqlanmadi. Qayta urinib ko‘ring.')
+    } finally { setNameBusy(false) }
+  }
+
   return (
     <main className="app-shell">
       <div className="aurora aurora-one" />
@@ -428,7 +449,7 @@ function App() {
           <div><span>O‘yna Pul Top</span><small>O‘YIN • BALL • SOVRIN</small></div>
         </div>
         <button className="profile-area" aria-label="Profil va jami ball" onClick={() => setActiveTab('profile')}>
-          <span className="profile"><span className="online-dot" /><span className="avatar">{(apiUser?.firstName || apiUser?.username || 'V').slice(0, 1).toUpperCase()}</span></span>
+          <span className="profile"><span className="online-dot" /><span className="avatar">{(apiUser?.gameName || apiUser?.firstName || apiUser?.username || 'V').slice(0, 1).toUpperCase()}</span></span>
           <span className="header-balance"><strong data-digits={apiUser ? String(personalScore).length : 0}>{apiUser ? personalScore.toLocaleString('uz-UZ') : '—'}</strong><span>ball</span></span>
         </button>
       </header>
@@ -603,10 +624,18 @@ function App() {
       {activeTab === 'profile' && (
         <section className="content tab-page profile-page">
           <div className="profile-hero">
-            <div className="profile-big-avatar">{(apiUser?.firstName || apiUser?.username || 'P').slice(0, 2).toUpperCase()}</div>
-            <h1>{apiUser?.firstName || apiUser?.username || 'O‘yinchi'}</h1>
-            <p>@{apiUser?.username || 'oyinchi'}</p>
+            <div className="profile-big-avatar">{(apiUser?.gameName || apiUser?.firstName || apiUser?.username || 'P').slice(0, 2).toUpperCase()}</div>
+            <h1>{profileName}</h1>
+            <p>{apiUser?.username ? `Telegram: @${apiUser.username}` : 'Telegram profilingizga bog‘langan'}</p>
           </div>
+          <form className="profile-name" onSubmit={(event) => { event.preventDefault(); void saveName() }}>
+            <label htmlFor="game-name">O‘yin nomi</label>
+            <p>Reytingda shu nom ko‘rinadi. Har bir nom faqat bitta foydalanuvchiga tegishli.</p>
+            <input id="game-name" value={nameDraft ?? apiUser?.gameName ?? ''} onChange={(event) => { setNameDraft(event.target.value); setNameMessage(''); setNameError(false) }} placeholder="Masalan: Champion" minLength={3} maxLength={20} required autoComplete="off" spellCheck={false} />
+            <small>3–20 belgi: harf, raqam, _ yoki -.</small>
+            <button type="submit" disabled={nameBusy || !apiUser}>{nameBusy ? 'Saqlanmoqda…' : 'Nomni saqlash'}</button>
+            {nameMessage && <span className={nameError ? 'name-error' : 'name-success'} role={nameError ? 'alert' : 'status'}>{nameMessage}</span>}
+          </form>
           <div className="profile-stats">
             <div><strong>{personalScore.toLocaleString()}</strong><small>Ball</small></div>
             <div><strong>{personalRank}</strong><small>O‘rin</small></div>

@@ -19,11 +19,11 @@ const WELCOME_MESSAGE = [
   '👇 Hoziroq o‘ynashni boshlang!',
 ].join('\n');
 
-type AdminUser = { telegramId: string; username: string | null; firstName: string | null };
+type AdminUser = { telegramId: string; username: string | null; firstName: string | null; gameName?: string | null };
 type AdminWinner = { place: number; score: number; status: string; user: AdminUser };
 type AdminWeek = { id: string; startsAt: Date; endsAt: Date; winners: AdminWinner[] };
 
-const adminName = (user: AdminUser) => user.username ? `@${user.username.replace(/^@/, '')}` : `${user.firstName || 'O‘yinchi'} (ID: ${user.telegramId})`;
+const adminName = (user: AdminUser) => user.gameName ? `${user.gameName} (ID: ${user.telegramId})` : user.username ? `@${user.username.replace(/^@/, '')}` : `${user.firstName || 'O‘yinchi'} (ID: ${user.telegramId})`;
 const adminDate = (date: Date) => new Intl.DateTimeFormat('uz-UZ', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', year: 'numeric' }).format(date);
 const adminHome = (tournamentId?: string) => Markup.inlineKeyboard([
   [Markup.button.callback('🏆 Joriy hafta TOP-10', 'admin:top')],
@@ -97,7 +97,7 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
   private async adminTop(context: Context, edit = false) {
     const top = await this.arcade.adminTop(context.from?.id);
     const text = ['🏆 Joriy hafta — TOP-10', '', ...(top.length ? top.map((entry, index) => `${index + 1}. ${adminName(entry.user)} — ${entry.score} ball`) : ['Hozircha ball yig‘gan o‘yinchi yo‘q.'])].join('\n');
-    const buttons = top.map((entry, index) => [Markup.button.callback(`${index + 1}. ${entry.user.username ? `@${entry.user.username}` : entry.user.firstName || entry.user.telegramId}`, `admin:user:${entry.user.telegramId}`)]);
+    const buttons = top.map((entry, index) => [Markup.button.callback(`${index + 1}. ${entry.user.gameName || (entry.user.username ? `@${entry.user.username}` : entry.user.firstName || entry.user.telegramId)}`, `admin:user:${entry.user.telegramId}`)]);
     buttons.push(adminBack());
     await this.adminReply(context, text, Markup.inlineKeyboard(buttons), edit);
   }
@@ -112,7 +112,7 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
   private async adminWeek(context: Context, id: string, edit = false) {
     const week = await this.arcade.adminWeek(context.from?.id, id);
     if (!week) return this.adminReply(context, 'Bu hafta topilmadi.', Markup.inlineKeyboard([adminBack()]), edit);
-    const buttons = week.winners.map((winner) => [Markup.button.callback(`${winner.place}. ${winner.user.username ? `@${winner.user.username}` : winner.user.firstName || winner.user.telegramId}`, `admin:user:${winner.user.telegramId}`)]);
+    const buttons = week.winners.map((winner) => [Markup.button.callback(`${winner.place}. ${winner.user.gameName || (winner.user.username ? `@${winner.user.username}` : winner.user.firstName || winner.user.telegramId)}`, `admin:user:${winner.user.telegramId}`)]);
     for (const winner of week.winners.filter((entry) => entry.status !== 'paid')) buttons.push([Markup.button.callback(`✅ ${winner.place}-o‘rin: sovrin berildi`, `admin:pay:${week.id}:${winner.place}`)]);
     buttons.push([Markup.button.callback('⬅️ Haftalar', 'admin:history')], adminBack());
     await this.adminReply(context, adminWeekText(week), Markup.inlineKeyboard(buttons), edit);

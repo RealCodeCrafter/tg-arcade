@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, Injectable, ForbiddenException, ConflictException } from '@nestjs/common';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { timingSafeEqual } from 'node:crypto';
 import { PrismaService } from './prisma.service';
@@ -10,6 +10,13 @@ const MIN_POINT_INTERVAL_MS: Record<string, number> = { tap: 150, dodge: 600, me
 const MIN_ACTION_INTERVAL_MS = 50;
 const REFERRAL_BONUS = 1000;
 const CACHE_MS = 20_000;
+const gameNameKey = (name: string) => name.normalize('NFKC').toLocaleLowerCase('en-US');
+const validGameName = (name: unknown): string => {
+  if (typeof name !== 'string') throw new BadRequestException('O‘yin nomini kiriting.');
+  const normalized = name.trim().normalize('NFKC');
+  if (!/^[\p{L}\p{N}_-]{3,20}$/u.test(normalized)) throw new BadRequestException('Nom 3–20 belgi bo‘lsin: harf, raqam, _ yoki -.');
+  return normalized;
+};
 export const ADMIN_TELEGRAM_ID = '5661241603';
 const actionToken = (secret: string, index: number) => createHmac('sha256', secret).update(String(index)).digest('hex');
 const actionKind = (secret: string, index: number) => fruitKind(actionToken(secret, 0), index);
@@ -70,7 +77,7 @@ export class ArcadeService {
       where: { tournamentId: tournament.id, score: { gt: 0 } },
       orderBy: [{ score: 'desc' }, { updatedAt: 'asc' }, { id: 'asc' }],
       take: 10,
-      include: { user: { select: { telegramId: true, username: true, firstName: true } } },
+      include: { user: { select: { telegramId: true, username: true, firstName: true, gameName: true } } },
     });
   }
 
@@ -81,7 +88,7 @@ export class ArcadeService {
       where: { status: 'finished' },
       orderBy: { endsAt: 'desc' },
       take: 8,
-      include: { winners: { orderBy: { place: 'asc' }, include: { user: { select: { telegramId: true, username: true, firstName: true } } } } },
+      include: { winners: { orderBy: { place: 'asc' }, include: { user: { select: { telegramId: true, username: true, firstName: true, gameName: true } } } } },
     }).then((weeks) => ({ current, weeks }));
   }
 
@@ -89,7 +96,7 @@ export class ArcadeService {
     this.assertAdmin(telegramId);
     return this.prisma.tournament.findFirst({
       where: { id, status: 'finished' },
-      include: { winners: { orderBy: { place: 'asc' }, include: { user: { select: { telegramId: true, username: true, firstName: true } } } } },
+      include: { winners: { orderBy: { place: 'asc' }, include: { user: { select: { telegramId: true, username: true, firstName: true, gameName: true } } } } },
     });
   }
 
@@ -99,7 +106,7 @@ export class ArcadeService {
     if (!normalized || normalized.length > 64) return null;
     const tournament = await this.ensureCurrentTournament();
     const user = await this.prisma.user.findFirst({
-      where: /^\d+$/.test(normalized) ? { telegramId: normalized } : { username: { equals: normalized, mode: 'insensitive' } },
+      where: /^\d+$/.test(normalized) ? { telegramId: normalized } : { OR: [{ gameNameKey: gameNameKey(normalized) }, { username: { equals: normalized, mode: 'insensitive' } }] },
     });
     if (!user) return null;
     const [weekly, rounds, last] = await Promise.all([
@@ -202,6 +209,24 @@ export class ArcadeService {
     };
   }
 
+  async updateGameName(telegramUser: any, value: unknown) {
+    const telegramId = String(telegramUser?.id ?? '');
+    if (!telegramId) throw new ForbiddenException('Telegram user is missing');
+    const gameName = validGameName(value);
+    const key = gameNameKey(gameName);
+    const user = await this.prisma.user.findUnique({ where: { telegramId } });
+    if (!user) throw new ForbiddenException('User is not registered');
+    if (user.gameNameKey === key) return { gameName: user.gameName, gameNameKey: key };
+    try {
+      const updated = await this.prisma.user.update({ where: { id: user.id }, data: { gameName, gameNameKey: key } });
+      this.invalidate('leaderboard', 'winners', 'current');
+      return { gameName: updated.gameName, gameNameKey: updated.gameNameKey };
+    } catch (error) {
+      if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002') throw new ConflictException('Bu nom band. Boshqa nom tanlang.');
+      throw error;
+    }
+  }
+
   private async ensureCurrentTournament(fresh = false): Promise<Tournament> {
     if (fresh) {
       const active = await this.prisma.tournament.findFirst({ where: { status: 'active' }, orderBy: { startsAt: 'desc' } });
@@ -271,7 +296,7 @@ export class ArcadeService {
             winners: previous.winners.map((winner) => ({
               place: winner.place,
               score: winner.score,
-              name: winner.user.firstName || winner.user.username || 'O‘yinchi',
+              name: winner.user.gameName || winner.user.firstName || winner.user.username || 'O‘yinchi',
             })),
           }
         : null,
@@ -313,13 +338,14 @@ export class ArcadeService {
       where: { tournamentId: tournament.id, score: { gt: 0 } },
       orderBy: [{ score: 'desc' }, { updatedAt: 'asc' }, { id: 'asc' }],
       take: 10,
-      include: { user: { select: { id: true, firstName: true, username: true, photoUrl: true, verifiedInvites: true } } },
+      include: { user: { select: { id: true, firstName: true, username: true, gameName: true, photoUrl: true, verifiedInvites: true } } },
     });
     return scores.map((entry, index) => ({
       rank: index + 1,
       id: entry.user.id,
       firstName: entry.user.firstName,
       username: entry.user.username,
+      gameName: entry.user.gameName,
       photoUrl: entry.user.photoUrl,
       score: entry.score,
       verifiedInvites: entry.user.verifiedInvites,
@@ -346,8 +372,8 @@ export class ArcadeService {
         place: winner.place,
         score: winner.score,
         status: winner.status,
-        name: winner.user.firstName || winner.user.username || 'O‘yinchi',
-        avatar: (winner.user.firstName || winner.user.username || 'P').slice(0, 2).toUpperCase(),
+        name: winner.user.gameName || winner.user.firstName || winner.user.username || 'O‘yinchi',
+        avatar: (winner.user.gameName || winner.user.firstName || winner.user.username || 'P').slice(0, 2).toUpperCase(),
       })),
     }));
   }
