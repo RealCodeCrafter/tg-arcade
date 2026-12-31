@@ -20,9 +20,9 @@
 .brand span { font-size: 15px; font-weight: 850; letter-spacing: 2.2px; }
 .brand small { color: #a6aabd; font-size: 8px; letter-spacing: 4.1px; margin-top: 5px; }
 .profile-area { display:flex; align-items:center; gap:8px; flex:none; }
-.header-balance { display:flex; flex-direction:column; align-items:flex-end; gap:2px; min-width:42px; }
-.header-balance span { color:#d8b86d; font-size:7px; font-weight:850; letter-spacing:.6px; white-space:nowrap; }
-.header-balance strong { color:#ffe38a; font-size:15px; font-weight:900; line-height:1; }
+.header-balance { display:flex; align-items:center; justify-content:center; min-width:48px; min-height:42px; padding:5px 10px; border-radius:13px; border:1px solid rgba(255,255,255,.35); background:#fff; color:#1a1a22; box-shadow:0 4px 15px rgba(0,0,0,.18); cursor:pointer; }
+.header-balance strong { color:#181822; font-size:15px; font-weight:900; line-height:1; }
+.header-balance:active { transform:translateY(1px); }
 .profile { position: relative; width: 42px; height: 42px; border: 1px solid rgba(255,215,106,.42); border-radius: 50%; padding: 3px; background: rgba(255,198,61,.08); box-shadow:0 0 15px rgba(255,185,53,.18); }
 .avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: linear-gradient(145deg, #ffe489, #bd8223); color: #33291a; font-size: 13px; font-weight: 900; }
 .online-dot { position: absolute; right: 1px; bottom: 3px; width: 9px; height: 9px; z-index: 2; border-radius: 50%; background: #ffe489; border: 2px solid #0d1019; }
