@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Play, RotateCcw, Volume2 } from 'lucide-react'
 import './App.css'
-import { gameClient, gameErrorMessage, gameResultMessage, hubUrl, playGameTone, prepareRewardedAd, rewardErrorMessage, unlockGameSound } from '../../game-client'
+import { BALANCE_EVENT, gameClient, gameErrorMessage, gameResultMessage, hubUrl, playGameTone, prepareRewardedAd, refreshWeeklyBalance, rewardErrorMessage, unlockGameSound } from '../../game-client'
 
 const THROW_INTERVAL_MS = 180
 const THROW_ANIMATION_MS = 150
@@ -14,7 +14,7 @@ export default function App() {
   const [throwing, setThrowing] = useState(false)
   const [throwIndex, setThrowIndex] = useState(0)
   const [message, setMessage] = useState('PICHОQ OT!')
-  const [best, setBest] = useState(() => Number(localStorage.getItem('knife-best') ?? 0))
+  const [balance, setBalance] = useState<number | null>(null)
   const rotationRef = useRef(0)
   const wheelRef = useRef<HTMLDivElement>(null)
   const scoreRef = useRef(0)
@@ -35,6 +35,12 @@ export default function App() {
   const [rewardPending, setRewardPending] = useState(false)
   useEffect(() => { void prepareRewardedAd().catch(() => undefined) }, [])
   useEffect(() => {
+    const update = (event: Event) => setBalance((event as CustomEvent<number>).detail)
+    window.addEventListener(BALANCE_EVENT, update)
+    void refreshWeeklyBalance().catch(() => undefined)
+    return () => window.removeEventListener(BALANCE_EVENT, update)
+  }, [])
+  useEffect(() => {
     if (!celebration || rewardPending) return
     const timer = window.setTimeout(() => setCelebration(false), 3000)
     return () => window.clearTimeout(timer)
@@ -44,7 +50,6 @@ export default function App() {
       const result = (event as CustomEvent<{ totalScore?: number }>).detail
       if (!result.totalScore) return
       setRewardedScore(result.totalScore)
-      setBest((value) => Math.max(value, result.totalScore!))
       setRewardStatus('10x ball qo‘shildi!'); setRewardBusy(false); setRewardPending(false); setCelebration(true)
     }
     window.addEventListener('arcade-reward', rewarded)
@@ -60,7 +65,7 @@ export default function App() {
       if (token !== round.current) return
       if (result.rewarded) {
         const total = result.totalScore ?? score * 10
-        setRewardedScore(total); setBest((value) => { const next = Math.max(value, total); localStorage.setItem('knife-best', String(next)); return next })
+        setRewardedScore(total)
         setRewardStatus('10x ball qo‘shildi!'); setRewardPending(false); setCelebration(true)
       }
       else { setRewardStatus(result.pending ? 'Reklama tasdiqlanmoqda. Bonus avtomatik tekshiriladi.' : 'Reklama to‘liq ko‘rilmadi.'); if (!result.pending) setCelebration(false) }
@@ -123,7 +128,6 @@ export default function App() {
         running.current = false; queued.current = 0
         setStarted(false); setFinished(true); setMessage('PICHОQ TEKKIZDI!')
         playGameTone('hit')
-        setBest((value) => Math.max(value, scoreRef.current))
         finish(scoreRef.current)
     } else {
         void client.current.action('knife', rotationRef.current)?.catch(() => undefined)
@@ -172,7 +176,7 @@ export default function App() {
   return (
     <main className="knife-app">
       <header><button onClick={() => { window.location.href = hubUrl }}><ArrowLeft /></button><div><small>BO‘SH JOYGA OTISH</small><strong>PICHОQ AYLANА</strong></div><button><Volume2 /></button></header>
-      <section className="knife-score"><div><small>BALL</small><strong>{rewardedScore || score}</strong></div><div><small>BEST</small><strong>{best}</strong></div><div><small>PICHОQ</small><strong>{knives.length + 1}</strong></div></section>
+      <section className="knife-score"><div><small>BALL</small><strong>{rewardedScore || score}</strong></div><div><small>JAMI BALL</small><strong aria-label="Jami ball">{balance?.toLocaleString() ?? '—'}</strong></div><div><small>PICHОQ</small><strong>{knives.length + 1}</strong></div></section>
       <section className="knife-arena" onPointerDown={throwKnife}>
         <div className="knife-grid" />
         {celebration && <div className="reward-celebration" role="dialog" aria-modal="true" onPointerDown={(event) => event.stopPropagation()}><div><span>🏆</span><small>TABRIKLAYMIZ!</small><h2>10x BONUS!</h2><strong>{(rewardedScore || score * 10).toLocaleString()} ball</strong><p role="status">{rewardPending ? 'Reklama ko‘rildi. Ball tasdiqlanmoqda…' : 'Reklama uchun bonus hisobingizga qo‘shildi!'}</p><button onClick={() => setCelebration(false)}>Davom etish</button></div></div>}

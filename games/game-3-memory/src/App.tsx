@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Play, RotateCcw, Volume2 } from 'lucide-react'
 import './App.css'
-import { fruitBombChance, fruitSpawnInterval, gameClient, gameErrorMessage, gameResultMessage, hubUrl, playGameTone, prepareRewardedAd, rewardErrorMessage, unlockGameSound } from '../../game-client'
+import { BALANCE_EVENT, fruitBombChance, fruitSpawnInterval, gameClient, gameErrorMessage, gameResultMessage, hubUrl, playGameTone, prepareRewardedAd, refreshWeeklyBalance, rewardErrorMessage, unlockGameSound } from '../../game-client'
 
 type Fruit = { id: number; x: number; drift: number; spin: number; duration: number; expiresAt: number; kind: 'apple' | 'orange' | 'watermelon' | 'bomb'; emoji: string }
 
@@ -33,7 +33,7 @@ export default function App() {
   const [score, setScore] = useState(0)
   const [combo, setCombo] = useState(0)
   const [objects, setObjects] = useState<Fruit[]>([])
-  const [best, setBest] = useState(() => Number(localStorage.getItem('fruit-best') ?? 0))
+  const [balance, setBalance] = useState<number | null>(null)
   const [cursor, setCursor] = useState({ x: 200, y: 250 })
   const [sliced, setSliced] = useState<{ x: number; y: number; emoji: string } | null>(null)
   const [endReason, setEndReason] = useState<'bomb' | 'miss'>('bomb')
@@ -46,6 +46,12 @@ export default function App() {
   const [rewardPending, setRewardPending] = useState(false)
   useEffect(() => { void prepareRewardedAd().catch(() => undefined) }, [])
   useEffect(() => {
+    const update = (event: Event) => setBalance((event as CustomEvent<number>).detail)
+    window.addEventListener(BALANCE_EVENT, update)
+    void refreshWeeklyBalance().catch(() => undefined)
+    return () => window.removeEventListener(BALANCE_EVENT, update)
+  }, [])
+  useEffect(() => {
     if (!celebration || rewardPending) return
     const timer = window.setTimeout(() => setCelebration(false), 3000)
     return () => window.clearTimeout(timer)
@@ -55,7 +61,6 @@ export default function App() {
       const result = (event as CustomEvent<{ totalScore?: number }>).detail
       if (!result.totalScore) return
       setRewardedScore(result.totalScore)
-      setBest((value) => Math.max(value, result.totalScore!))
       setRewardStatus('10x ball qo‘shildi!'); setRewardBusy(false); setRewardPending(false); setCelebration(true)
     }
     window.addEventListener('arcade-reward', rewarded)
@@ -82,7 +87,7 @@ export default function App() {
       if (token !== round.current) return
       if (result.rewarded) {
         const total = result.totalScore ?? score * 10
-        setRewardedScore(total); setBest((value) => { const next = Math.max(value, total); localStorage.setItem('fruit-best', String(next)); return next })
+        setRewardedScore(total)
         setRewardStatus('10x ball qo‘shildi!'); setRewardPending(false); setCelebration(true)
       }
       else { setRewardStatus(result.pending ? 'Reklama tasdiqlanmoqda. Bonus avtomatik tekshiriladi.' : 'Reklama to‘liq ko‘rilmadi.'); if (!result.pending) setCelebration(false) }
@@ -110,9 +115,6 @@ export default function App() {
     running.current = false
     pointerActive.current = false; lastPointer.current = null
     setStarted(false); setFinished(true); setEndReason(reason)
-    const record = Math.max(best, scoreRef.current)
-    setBest(record)
-    localStorage.setItem('fruit-best', String(record))
     finish(scoreRef.current)
   }
 
@@ -209,7 +211,7 @@ export default function App() {
 
   return <main className="fruit-app" onPointerMove={pointerSlice} onPointerDown={pointerSlice}>
     <header><button onClick={() => { window.location.href = hubUrl }}><ArrowLeft /></button><div><small>BARMОQ BILAN KESISH</small><strong>MEVA KES</strong></div><button><Volume2 /></button></header>
-    <section className="fruit-score"><div><small>BALL</small><strong>{rewardedScore || score}</strong></div><div><small>KOMBO</small><strong>x{combo}</strong></div><div><small>BEST</small><strong>{best}</strong></div></section>
+    <section className="fruit-score"><div><small>BALL</small><strong>{rewardedScore || score}</strong></div><div><small>KOMBO</small><strong>x{combo}</strong></div><div><small>JAMI BALL</small><strong aria-label="Jami ball">{balance?.toLocaleString() ?? '—'}</strong></div></section>
     <section className="fruit-arena">
       <div className="fruit-grid" />
       {celebration && <div className="reward-celebration" role="dialog" aria-modal="true" onPointerDown={(event) => event.stopPropagation()}><div><span>🏆</span><small>TABRIKLAYMIZ!</small><h2>10x BONUS!</h2><strong>{(rewardedScore || score * 10).toLocaleString()} ball</strong><p role="status">{rewardPending ? 'Reklama ko‘rildi. Ball tasdiqlanmoqda…' : 'Reklama uchun bonus hisobingizga qo‘shildi!'}</p><button onClick={() => setCelebration(false)}>Davom etish</button></div></div>}

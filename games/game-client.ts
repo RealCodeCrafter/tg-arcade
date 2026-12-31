@@ -8,6 +8,8 @@ type Result = { accepted: boolean; scoreAdded: number; alreadySaved?: boolean }
 type RewardResult = { rewarded: boolean; pending?: boolean; bonus?: number; totalScore?: number; reason?: string }
 const PRODUCTION_API = 'https://tg-arcade-production.up.railway.app'
 const API_TIMEOUT = 8000
+export const BALANCE_EVENT = 'arcade-balance'
+let balanceRequest: Promise<number> | undefined
 
 type AdController = { show: () => Promise<AdResult>; addEventListener?: (event: string, callback: () => void) => void; removeEventListener?: (event: string, callback: () => void) => void }
 type Adsgram = { init: (options: { blockId: string; debug?: boolean }) => AdController }
@@ -320,6 +322,22 @@ async function request(path: string, body?: object, attempt = 0): Promise<any> {
   return response.json()
 }
 
+const setBalance = (value: number) => {
+  if (Number.isSafeInteger(value) && value >= 0) window.dispatchEvent(new CustomEvent(BALANCE_EVENT, { detail: value }))
+}
+
+export const refreshWeeklyBalance = (force = false): Promise<number> => {
+  if (balanceRequest) return force ? balanceRequest.then(() => refreshWeeklyBalance()) : balanceRequest
+  const task = request('/auth', {}).then((user) => {
+    const value = Number(user.weeklyScore ?? 0)
+    setBalance(value)
+    return value
+  })
+  balanceRequest = task
+  void task.finally(() => { if (balanceRequest === task) balanceRequest = undefined }).catch(() => undefined)
+  return task
+}
+
 export function gameClient(slug: GameSlug) {
   let userId: string | null = null
   type Round = { session?: Session; promise?: Promise<Session>; finished?: Promise<Result | undefined>; startTime: number; actions: GameActionLog[]; duration?: number; submitting: boolean; watched?: boolean; reward?: Promise<RewardResult>; claimed?: RewardResult; actionToken?: string; kinds?: string[]; kindsOffset?: number; payload?: Promise<PendingScore> }
@@ -339,8 +357,9 @@ export function gameClient(slug: GameSlug) {
   const retryPending = async () => {
     for (const job of [...pending.values()]) {
       try {
-        await request(`/games/${slug}/finish`, job)
+        const result = await request(`/games/${slug}/finish`, job) as Result
         pending.delete(job.sessionId); persist()
+        if (result.accepted && result.scoreAdded > 0) void refreshWeeklyBalance(true).catch(() => undefined)
       } catch (error) {
         if (!transient(error)) console.warn('Game score could not be synced', error)
       }
@@ -359,6 +378,7 @@ export function gameClient(slug: GameSlug) {
       if (!userId) {
         const auth = await request('/auth', { startParam })
         userId = auth.id
+        setBalance(Number(auth.weeklyScore ?? 0))
       }
       try {
         current.session = await request(`/games/${slug}/start`, { userId }) as Session
@@ -367,6 +387,7 @@ export function gameClient(slug: GameSlug) {
         userId = null
         const auth = await request('/auth', { startParam })
         userId = auth.id
+        setBalance(Number(auth.weeklyScore ?? 0))
         current.session = await request(`/games/${slug}/start`, { userId }) as Session
       }
       current.actionToken = current.session.actionToken
@@ -392,7 +413,7 @@ export function gameClient(slug: GameSlug) {
       try {
         const result = await request('/ads/reward', job) as RewardResult
         reportAd(result.rewarded ? 'bonus saved' : 'bonus pending')
-        if (result.rewarded) current.claimed = result
+        if (result.rewarded) { current.claimed = result; void refreshWeeklyBalance(true).catch(() => undefined) }
         if (result.rewarded || !result.pending || attempt === 2) return result
         await new Promise((resolve) => window.setTimeout(resolve, 2000))
       } catch (error) {
@@ -462,6 +483,7 @@ export function gameClient(slug: GameSlug) {
         try {
           const result = await request(`/games/${slug}/finish`, job) as Result
           pending.delete(session.id); persist()
+          if (result.accepted && result.scoreAdded > 0) void refreshWeeklyBalance(true).catch(() => undefined)
           return result
         } catch (error) {
           if (!transient(error)) { pending.delete(session.id); persist(); throw error }
