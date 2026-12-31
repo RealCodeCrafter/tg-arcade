@@ -30,6 +30,7 @@ logs/
 *.sqlite3
 *.db
 *.sql
+!server/prisma/game-name.sql
 *.dump
 
 # OS and editor files

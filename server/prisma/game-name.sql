@@ -1,0 +1,3 @@
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "gameName" TEXT;
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "gameNameKey" TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS "User_gameNameKey_key" ON "User"("gameNameKey");
