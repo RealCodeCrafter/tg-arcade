@@ -23,10 +23,14 @@
 .profile-area:active { transform:translateY(1px); }
 .header-balance { display:flex; flex:1; align-items:center; justify-content:center; gap:5px; min-width:52px; padding:0; color:#ffe38a; }
 .header-balance strong { color:#ffe38a; font-size:19px; font-weight:900; line-height:1; letter-spacing:-.35px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.header-balance strong[data-digits="5"],.header-balance strong[data-digits="6"] { font-size:17px; }
+.header-balance strong[data-digits="7"],.header-balance strong[data-digits="8"] { font-size:15px; }
+.header-balance strong[data-digits="9"],.header-balance strong[data-digits="10"] { font-size:13px; }
 .header-balance>span { color:#f0d99c; font-size:10px; font-weight:750; line-height:1; white-space:nowrap; transform:translateY(1px); }
 .profile { position: relative; display:block; flex:none; width: 36px; height: 36px; border: 1px solid rgba(255,215,106,.42); border-radius: 50%; padding: 2px; background: rgba(255,198,61,.08); box-shadow:0 0 12px rgba(255,185,53,.18); }
 .avatar { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: linear-gradient(145deg, #ffe489, #bd8223); color: #33291a; font-size: 13px; font-weight: 900; }
 .online-dot { position: absolute; right: 1px; bottom: 3px; width: 9px; height: 9px; z-index: 2; border-radius: 50%; background: #ffe489; border: 2px solid #0d1019; }
+@media (max-width:360px) { .topbar { padding-inline:12px; }.brand { gap:6px; }.brand span { font-size:13px; letter-spacing:1.4px; }.brand small { letter-spacing:2.4px; }.profile-area { gap:5px; min-width:100px; padding-right:8px; }.header-balance { gap:3px; } }
 .content { padding: 5px 14px 16px; position: relative; z-index: 2; }
 .tournament-card { min-height: 0; border-radius: 24px; position: relative; overflow: hidden; padding: 18px 14px 8px; border: 1px solid rgba(255,205,91,.18); background: linear-gradient(135deg, rgba(88,68,25,.72), rgba(23,25,39,.96) 53%, rgba(62,49,25,.9)); box-shadow: 0 18px 45px rgba(0,0,0,.32), inset 0 1px rgba(255,255,255,.06); transform:translateY(-6px); }
 .tournament-card::before { content:""; position:absolute; width:180px; height:180px; border:1px solid rgba(174,162,255,.08); border-radius:50%; right:-70px; top:-78px; box-shadow:0 0 0 25px rgba(174,162,255,.025),0 0 0 48px rgba(174,162,255,.018); }

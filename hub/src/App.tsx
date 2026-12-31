@@ -429,7 +429,7 @@ function App() {
         </div>
         <button className="profile-area" aria-label="Profil va jami ball" onClick={() => setActiveTab('profile')}>
           <span className="profile"><span className="online-dot" /><span className="avatar">{(apiUser?.firstName || apiUser?.username || 'V').slice(0, 1).toUpperCase()}</span></span>
-          <span className="header-balance"><strong>{apiUser ? personalScore.toLocaleString() : '—'}</strong><span>ball</span></span>
+          <span className="header-balance"><strong data-digits={apiUser ? String(personalScore).length : 0}>{apiUser ? personalScore.toLocaleString('uz-UZ') : '—'}</strong><span>ball</span></span>
         </button>
       </header>
       {restartNotice && <div className="restart-notice" role="status">Yangi hafta boshlandi! Barcha haftalik ballar 0 dan.</div>}
