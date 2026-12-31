@@ -427,13 +427,10 @@ function App() {
           <div className="brand-mark"><CircleDollarSign size={21} strokeWidth={2.2} /></div>
           <div><span>O‘yna Pul Top</span><small>O‘YIN • BALL • SOVRIN</small></div>
         </div>
-        <div className="profile-area">
-          <button className="profile" aria-label="Profilni ochish" onClick={() => setActiveTab('profile')}>
-            <span className="online-dot" />
-            <span className="avatar">{(apiUser?.firstName || apiUser?.username || 'V').slice(0, 1).toUpperCase()}</span>
-          </button>
-          <button className="header-balance" aria-label="Jami ball" onClick={() => setActiveTab('profile')}><strong>{apiUser ? personalScore.toLocaleString() : '—'}</strong></button>
-        </div>
+        <button className="profile-area" aria-label="Profil va jami ball" onClick={() => setActiveTab('profile')}>
+          <span className="profile"><span className="online-dot" /><span className="avatar">{(apiUser?.firstName || apiUser?.username || 'V').slice(0, 1).toUpperCase()}</span></span>
+          <span className="header-balance"><strong>{apiUser ? personalScore.toLocaleString() : '—'}</strong><span>ball</span></span>
+        </button>
       </header>
       {restartNotice && <div className="restart-notice" role="status">Yangi hafta boshlandi! Barcha haftalik ballar 0 dan.</div>}
 
