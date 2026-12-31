@@ -110,11 +110,11 @@ describe('Telegram bot buttons', () => {
     await start(context);
     expect(context.reply).toHaveBeenCalledWith(expect.any(String), {
       reply_markup: { inline_keyboard: [[expect.objectContaining({ text: 'O‘yna Pul Topni ochish', web_app: { url: 'https://example.com' } })]] },
+      link_preview_options: { is_disabled: true },
     });
     expect(mockBot.action).toHaveBeenCalledWith(expect.any(RegExp), expect.any(Function));
-    const message = context.reply.mock.calls[1][0];
-    expect(context.reply.mock.calls[0][0]).toBe('🎮 O‘yna Pul Top');
-    expect(context.reply.mock.calls[1]).toHaveLength(1);
+    const message = context.reply.mock.calls[0][0];
+    expect(context.reply).toHaveBeenCalledTimes(1);
     expect(message).not.toContain('Pichoq Aylana');
     expect(message).not.toContain('Meva Kes');
     expect(message).toContain('200 000 so‘m');

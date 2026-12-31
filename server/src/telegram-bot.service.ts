@@ -164,10 +164,10 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
 
     this.bot.start(async (context) => {
       if (context.startPayload) await this.arcade.authenticate(context.from, context.startPayload);
-      await context.reply('🎮 O‘yna Pul Top', Markup.inlineKeyboard([
-        [openButton('O‘yna Pul Topni ochish')],
-      ]));
-      return context.reply(WELCOME_MESSAGE);
+      return context.reply(WELCOME_MESSAGE, {
+        ...Markup.inlineKeyboard([[openButton('O‘yna Pul Topni ochish')]]),
+        link_preview_options: { is_disabled: true },
+      });
     });
     this.bot.help((context) => context.reply('/play — o‘yinlar, /invite — do‘stlarni taklif qilish.'));
     this.bot.command('admin', async (context) => {
