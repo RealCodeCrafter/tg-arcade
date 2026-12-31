@@ -237,6 +237,33 @@ describe('ArcadeService weekly tournament', () => {
     expect(tx.tournament.create).not.toHaveBeenCalled();
   });
 
+  it('returns zero for every player after an admin reset even when the old week had points', async () => {
+    const { service, prisma, tx } = setup();
+    prisma.tournament.findFirst.mockResolvedValue(current);
+    prisma.user.findUnique.mockResolvedValue({ id: 'user', telegramId: '1', username: null, firstName: null, photoUrl: null, invitedById: null, totalScore: 369 });
+    prisma.weeklyScore.findUnique.mockImplementation(({ where }) => Promise.resolve(where.tournamentId_userId.tournamentId === 'current' ? { score: 369 } : null));
+    expect((await service.authenticate({ id: 1 })).weeklyScore).toBe(369);
+    const next = await service.adminRestart(5661241603);
+    prisma.tournament.findFirst.mockResolvedValue(next);
+    expect((await service.authenticate({ id: 1 })).weeklyScore).toBe(0);
+    expect(tx.user.update).not.toHaveBeenCalled();
+  });
+
+  it('returns zero immediately on the next automatic week even when the cache has not expired', async () => {
+    const { service, prisma, tx } = setup();
+    prisma.tournament.findFirst.mockResolvedValue(current);
+    prisma.user.findUnique.mockResolvedValue({ id: 'user', telegramId: '1', username: null, firstName: null, photoUrl: null, invitedById: null, totalScore: 369 });
+    prisma.weeklyScore.findUnique.mockImplementation(({ where }) => Promise.resolve(where.tournamentId_userId.tournamentId === 'current' ? { score: 369 } : null));
+    expect((await service.authenticate({ id: 1 })).weeklyScore).toBe(369);
+    const expired = { ...current, endsAt: now };
+    prisma.tournament.findFirst.mockResolvedValue({ ...expired, winners: [] });
+    tx.tournament.findFirst.mockResolvedValue(expired);
+    const next = await service.currentTournament(true);
+    prisma.tournament.findFirst.mockResolvedValue(next);
+    expect(next.id).not.toBe('current');
+    expect((await service.authenticate({ id: 1 })).weeklyScore).toBe(0);
+  });
+
   it('invalidates an old leaderboard when another replica restarted the tournament', async () => {
     const { service, prisma } = setup();
     prisma.tournament.findFirst.mockResolvedValue(current);
@@ -269,7 +296,7 @@ describe('ArcadeService weekly tournament', () => {
     expect(prisma.weeklyScore.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 10 }));
     await service.hubState({ id: 1 });
     expect(prisma.weeklyScore.findMany).toHaveBeenCalledTimes(1);
-    expect(prisma.tournament.findFirst).toHaveBeenCalledTimes(2);
+    expect(prisma.tournament.findFirst).toHaveBeenCalledTimes(3);
     expect(prisma.user.upsert).not.toHaveBeenCalled();
   });
 

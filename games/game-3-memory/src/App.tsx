@@ -47,9 +47,12 @@ export default function App() {
   useEffect(() => { void prepareRewardedAd().catch(() => undefined) }, [])
   useEffect(() => {
     const update = (event: Event) => setBalance((event as CustomEvent<number>).detail)
+    const refresh = () => { if (!document.hidden) void refreshWeeklyBalance(true).catch(() => undefined) }
     window.addEventListener(BALANCE_EVENT, update)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
     void refreshWeeklyBalance().catch(() => undefined)
-    return () => window.removeEventListener(BALANCE_EVENT, update)
+    return () => { window.removeEventListener(BALANCE_EVENT, update); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh) }
   }, [])
   useEffect(() => {
     if (!celebration || rewardPending) return

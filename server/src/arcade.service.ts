@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, ForbiddenException, ConflictException } from '@nestjs/common';
+import { BadRequestException, Injectable, ForbiddenException, ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { timingSafeEqual } from 'node:crypto';
 import { PrismaService } from './prisma.service';
@@ -22,6 +22,7 @@ const actionToken = (secret: string, index: number) => createHmac('sha256', secr
 const actionKind = (secret: string, index: number) => fruitKind(actionToken(secret, 0), index);
 const actionKinds = (secret: string, index: number) => Array.from({ length: 100 }, (_, offset) => actionKind(secret, index + offset));
 type FinishBody = { sessionId: string; score: number; durationMs: number; actionsCount: number; adWatched?: boolean; actions?: GameActionLog[]; proof?: string };
+type HubState = { user: Awaited<ReturnType<ArcadeService['authenticate']>> & { rank: number }; tournament: Awaited<ReturnType<ArcadeService['currentTournament']>>; leaderboard: Awaited<ReturnType<ArcadeService['leaderboard']>>; winners: Awaited<ReturnType<ArcadeService['winners']>>; referral: { code: string; invited: number; verifiedInvites: number; bonus: number; link: string } };
 
 @Injectable()
 export class ArcadeService {
@@ -170,7 +171,7 @@ export class ArcadeService {
     };
   }
 
-  async authenticate(telegramUser: any, startParam?: string) {
+  async authenticate(telegramUser: any, startParam?: string, tournament?: Tournament) {
     const telegramId = String(telegramUser?.id ?? '');
     if (!telegramId) throw new BadRequestException('Telegram user is missing');
 
@@ -198,7 +199,7 @@ export class ArcadeService {
         invitedById,
       },
     });
-    const tournament = await this.ensureCurrentTournament();
+    tournament ??= await this.ensureCurrentTournament(true);
     const weekly = await this.prisma.weeklyScore.findUnique({
       where: { tournamentId_userId: { tournamentId: tournament.id, userId: user.id } },
     });
@@ -230,7 +231,10 @@ export class ArcadeService {
   private async ensureCurrentTournament(fresh = false): Promise<Tournament> {
     if (fresh) {
       const active = await this.prisma.tournament.findFirst({ where: { status: 'active' }, orderBy: { startsAt: 'desc' } });
-      if (active && active.endsAt > new Date()) return this.noteTournament(active);
+      if (active && active.endsAt > new Date()) {
+        this.cache.set('tournament', { value: active, expires: Date.now() + CACHE_MS });
+        return this.noteTournament(active);
+      }
     } else {
       return this.cached('tournament', () => this.ensureCurrentTournament(true));
     }
@@ -270,7 +274,7 @@ export class ArcadeService {
   }
 
   async hubVersion() {
-    const tournament = await this.ensureCurrentTournament();
+    const tournament = await this.ensureCurrentTournament(true);
     return { id: tournament.id, startsAt: tournament.startsAt, endsAt: tournament.endsAt };
   }
 
@@ -307,10 +311,15 @@ export class ArcadeService {
     return this.cached('leaderboard', () => this.loadLeaderboard());
   }
 
-  async hubState(telegramUser: any, startParam?: string) {
+  async hubState(telegramUser: any, startParam?: string, attempts = 0): Promise<HubState> {
+    const active = await this.ensureCurrentTournament(true);
     const [user, tournament, leaderboard, winners] = await Promise.all([
-      this.authenticate(telegramUser, startParam), this.currentTournament(), this.leaderboard(), this.winners(),
+      this.authenticate(telegramUser, startParam, active), this.currentTournament(), this.leaderboard(), this.winners(),
     ]);
+    if (tournament.id !== active.id) {
+      if (attempts >= 2) throw new ServiceUnavailableException('Turnir yangilanmoqda. Qayta urinib ko‘ring.');
+      return this.hubState(telegramUser, startParam, attempts + 1);
+    }
     const outside = user.weeklyScore > 0 && !leaderboard.some((entry) => entry.id === user.id);
     const [invited, own] = await Promise.all([
       this.prisma.user.count({ where: { invitedById: user.id } }),

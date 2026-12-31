@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Check, CircleDollarSign, Copy, Gamepad2, Home, Share2, Trophy, UserRound, Users, X, Zap,
+  Check, ChevronRight, CircleDollarSign, Copy, Gamepad2, Home, Send, Share2, Trophy, UserRound, Users, X, Zap,
 } from 'lucide-react'
 import './App.css'
 
@@ -62,6 +62,7 @@ declare global {
 
 const apiBase = (import.meta.env.VITE_API_URL || (import.meta.env.PROD ? 'https://tg-arcade-production.up.railway.app' : 'http://localhost:3000')).replace(/\/+$/, '')
 const API_URL = apiBase.endsWith('/api') ? apiBase : `${apiBase}/api`
+const OFFICIAL_CHANNEL = 'https://t.me/oynapultop_official'
 let gameNavigation = false
 
 let telegramReady: Promise<void> | undefined
@@ -289,6 +290,10 @@ function App() {
           method: 'POST', signal: request.signal, body: JSON.stringify({ startParam: window.Telegram?.WebApp?.initDataUnsafe?.start_param }),
         })
         if (document.hidden || gameNavigation) return
+        if (tournamentId.current && state.tournament.id !== tournamentId.current && tournamentId.current !== state.user.tournamentId) {
+          refreshRequested = true
+          return
+        }
         changed(state.tournament.id)
         applyClock(state.tournament)
         setReferralCode(state.user.id); setApiUser(state.user)
@@ -382,6 +387,16 @@ function App() {
       telegramWebApp?.HapticFeedback?.notificationOccurred('success')
     } catch {
       setShareError('Telegram ochilmadi. Qayta urinib ko‘ring.')
+    }
+  }
+
+  const openChannel = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (window.Telegram?.WebApp?.openTelegramLink) {
+      event.preventDefault()
+      window.Telegram.WebApp.openTelegramLink(OFFICIAL_CHANNEL)
+    } else if (window.Telegram?.WebApp?.openLink) {
+      event.preventDefault()
+      window.Telegram.WebApp.openLink(OFFICIAL_CHANNEL)
     }
   }
 
@@ -548,6 +563,12 @@ function App() {
           <div className="games-grid">
             {games.map((game) => <GameCard key={game.slug} game={game} onClick={() => openGame(game)} />)}
           </div>
+
+          <a className="official-channel" href={OFFICIAL_CHANNEL} target="_blank" rel="noopener noreferrer" onClick={openChannel}>
+            <span className="official-channel-icon"><Send size={23} /></span>
+            <span className="official-channel-copy"><span>RASMIY KANAL</span><strong>O‘yna Pul Top | Rasmiy kanal</strong><small>G‘oliblar, to‘lovlar va e’lonlar shu yerda.</small></span>
+            <ChevronRight size={20} className="official-channel-arrow" />
+          </a>
 
           <section className="how-card">
             <span className="section-kicker">PUL QANDAY YUTILADI?</span>

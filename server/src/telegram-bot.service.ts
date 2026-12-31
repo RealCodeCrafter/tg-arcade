@@ -125,7 +125,7 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
     const games = new Map(rounds.map((entry) => [entry.gameSlug, entry._count._all]));
     const text = [
       `👤 ${adminName(user)}`, `Telegram ID: ${user.telegramId}`,
-      `⭐ Joriy hafta: ${weekly} ball`, `💯 Jami ball: ${user.totalScore}`,
+      `⭐ Joriy hafta: ${weekly} ball`, `💯 Barcha haftalar (umumiy): ${user.totalScore}`,
       `👥 Tasdiqlangan do‘stlar: ${user.verifiedInvites}`,
       `🔪 Pichoq Aylana: ${games.get('tap') ?? 0} raund`,
       `🍉 Meva Kes: ${games.get('memory') ?? 0} raund`,
