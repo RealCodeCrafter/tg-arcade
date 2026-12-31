@@ -112,13 +112,17 @@ describe('Telegram bot buttons', () => {
       reply_markup: { inline_keyboard: [[expect.objectContaining({ text: 'O‘yna Pul Topni ochish', web_app: { url: 'https://example.com' } })]] },
     });
     expect(mockBot.action).toHaveBeenCalledWith(expect.any(RegExp), expect.any(Function));
-    const message = context.reply.mock.calls[0][0];
+    const message = context.reply.mock.calls[1][0];
+    expect(context.reply.mock.calls[0][0]).toBe('🎮 O‘yna Pul Top');
+    expect(context.reply.mock.calls[1]).toHaveLength(1);
     expect(message).not.toContain('Pichoq Aylana');
     expect(message).not.toContain('Meva Kes');
     expect(message).toContain('200 000 so‘m');
     expect(message).toContain('100 000 so‘m');
     expect(message).toContain('Telegram Premium');
-    expect(message).toContain('0 dan boshlanadi');
+    expect(message).not.toContain('Har muvaffaqiyatli harakat');
+    expect(message).not.toContain('Har hafta yangi turnir');
+    expect(message).toContain('kamida 3 do‘stni taklif qiling.\nHar bir do‘st');
     expect(message).toContain('shu haftada kamida 3 do‘stni taklif qiling');
     expect(message).toContain('kamida 1 ball');
     expect(message).toContain('https://t.me/oynapultop_official');

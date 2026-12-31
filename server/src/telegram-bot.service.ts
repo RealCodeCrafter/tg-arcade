@@ -13,10 +13,12 @@ const WELCOME_MESSAGE = [
   '🥈 2-o‘rin — 100 000 so‘m',
   '🥉 3-o‘rin — 1 oylik Telegram Premium',
   '',
-  '⭐ Har muvaffaqiyatli harakat — 1 ball. Hafta yakunida eng ko‘p ball yig‘gan 3 o‘yinchi TOP-3 ga kiradi!',
-  '👥 Sovrin olish sharti: shu haftada kamida 3 do‘stni taklif qiling. Har bir do‘st o‘yinni yakunlab kamida 1 ball olishi kerak. Har tasdiqlangan do‘st uchun +1 000 ball!',
-  '🔄 Har hafta yangi turnir: barcha ballar 0 dan boshlanadi. Har hafta yana yutish imkoniyati bor!',
-  '📢 Rasmiy kanal: https://t.me/oynapultop_official — g‘oliblar, to‘lovlar va e’lonlar shu yerda.',
+  '👥 Sovrin olish sharti: shu haftada kamida 3 do‘stni taklif qiling.',
+  'Har bir do‘st o‘yinni yakunlab kamida 1 ball olishi kerak.',
+  'Har tasdiqlangan do‘st uchun +1 000 ball!',
+  '',
+  '📢 Rasmiy kanal: https://t.me/oynapultop_official',
+  'G‘oliblar, to‘lovlar va e’lonlar shu yerda.',
   '',
   '👇 Hoziroq o‘ynashni boshlang!',
 ].join('\n');
@@ -162,12 +164,10 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
 
     this.bot.start(async (context) => {
       if (context.startPayload) await this.arcade.authenticate(context.from, context.startPayload);
-      return context.reply(
-            WELCOME_MESSAGE,
-            Markup.inlineKeyboard([
-              [openButton('O‘yna Pul Topni ochish')],
-            ]),
-          );
+      await context.reply('🎮 O‘yna Pul Top', Markup.inlineKeyboard([
+        [openButton('O‘yna Pul Topni ochish')],
+      ]));
+      return context.reply(WELCOME_MESSAGE);
     });
     this.bot.help((context) => context.reply('/play — o‘yinlar, /invite — do‘stlarni taklif qilish.'));
     this.bot.command('admin', async (context) => {
