@@ -119,6 +119,9 @@ describe('Telegram bot buttons', () => {
     expect(message).toContain('100 000 so‘m');
     expect(message).toContain('Telegram Premium');
     expect(message).toContain('0 dan boshlanadi');
+    expect(message).toContain('shu haftada kamida 3 do‘stni taklif qiling');
+    expect(message).toContain('kamida 1 ball');
+    expect(message).toContain('https://t.me/oynapultop_official');
     expect(mockBot.telegram.callApi).toHaveBeenCalledWith('setChatMenuButton', {
       menu_button: { type: 'web_app', text: 'O‘yna', web_app: { url: 'https://example.com' } },
     });
